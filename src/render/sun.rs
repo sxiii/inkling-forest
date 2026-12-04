@@ -23,7 +23,9 @@ pub fn cascade_shadow_config() -> CascadeShadowConfig {
 
 /// Startup system: insert the shadow map resource and spawn the sun.
 pub fn spawn_sun(mut commands: Commands) {
-    commands.insert_resource(DirectionalLightShadowMap { size: crate::render::quality::value("INKLING_SHADOW_MAP", 4096) as usize });
+    commands.insert_resource(DirectionalLightShadowMap {
+        size: crate::render::quality::value("INKLING_SHADOW_MAP", 4096) as usize,
+    });
 
     commands.spawn((
         DirectionalLight {
@@ -40,4 +42,3 @@ pub fn spawn_sun(mut commands: Commands) {
         SunDisk::EARTH,
     ));
 }
-

@@ -46,7 +46,11 @@ pub fn dot(a: V3, b: V3) -> f32 {
 }
 #[inline]
 pub fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 #[inline]
 pub fn norm(a: V3) -> V3 {
@@ -55,12 +59,20 @@ pub fn norm(a: V3) -> V3 {
 }
 #[inline]
 pub fn lerp3(a: V3, b: V3, t: f32) -> V3 {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// Any unit vector perpendicular to `d`.
 pub fn perp(d: V3) -> V3 {
-    let a = if d[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+    let a = if d[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
     norm(cross(d, a))
 }
 
@@ -93,15 +105,24 @@ impl MeshOut {
 
     /// Append `other` transformed by yaw rotation + uniform scale + translation.
     #[allow(dead_code)]
-    pub fn append_transformed(&mut self, other: &MeshOut, offset: V3, yaw: f32, scale: f32, tint: [f32; 3]) {
+    pub fn append_transformed(
+        &mut self,
+        other: &MeshOut,
+        offset: V3,
+        yaw: f32,
+        scale: f32,
+        tint: [f32; 3],
+    ) {
         let base = self.positions.len() as u32;
         let (s, c) = yaw.sin_cos();
         let rot = |v: V3| [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
         for i in 0..other.positions.len() {
-            self.positions.push(add(mul(rot(other.positions[i]), scale), offset));
+            self.positions
+                .push(add(mul(rot(other.positions[i]), scale), offset));
             self.normals.push(rot(other.normals[i]));
             let col = other.colors[i];
-            self.colors.push([col[0] * tint[0], col[1] * tint[1], col[2] * tint[2], col[3]]);
+            self.colors
+                .push([col[0] * tint[0], col[1] * tint[1], col[2] * tint[2], col[3]]);
             self.uvs.push(other.uvs[i]);
             self.uv2.push(other.uv2[i]);
         }
@@ -202,7 +223,13 @@ impl MeshOut {
         if cap {
             let last = path[n - 1];
             let dir = norm(sub(path[n - 1], path[n - 2]));
-            let tip = self.vertex(add(last, mul(dir, radii[n - 1])), dir, color(n - 1, 0.0), [0.5, v_acc * v_scale], [kind, 0.0]);
+            let tip = self.vertex(
+                add(last, mul(dir, radii[n - 1])),
+                dir,
+                color(n - 1, 0.0),
+                [0.5, v_acc * v_scale],
+                [kind, 0.0],
+            );
             let lr = base + (n as u32 - 1) * ring;
             for k in 0..sides as u32 {
                 self.tri(lr + k, tip, lr + k + 1);

@@ -62,10 +62,12 @@ impl HudFonts {
     pub fn load() -> Self {
         let regular_bytes = read_font("DejaVuSans.ttf");
         let bold_bytes = read_font("DejaVuSans-Bold.ttf");
-        let regular = fontdue::Font::from_bytes(regular_bytes.as_slice(), fontdue::FontSettings::default())
-            .expect("failed to parse DejaVuSans.ttf");
-        let bold = fontdue::Font::from_bytes(bold_bytes.as_slice(), fontdue::FontSettings::default())
-            .expect("failed to parse DejaVuSans-Bold.ttf");
+        let regular =
+            fontdue::Font::from_bytes(regular_bytes.as_slice(), fontdue::FontSettings::default())
+                .expect("failed to parse DejaVuSans.ttf");
+        let bold =
+            fontdue::Font::from_bytes(bold_bytes.as_slice(), fontdue::FontSettings::default())
+                .expect("failed to parse DejaVuSans-Bold.ttf");
         HudFonts { regular, bold }
     }
 }
@@ -88,13 +90,55 @@ enum Align {
 /// Builds the layout spec for line `idx` given the viewport height.
 fn line_spec(idx: usize, viewport_h: f32) -> HudLineSpec {
     match idx {
-        0 => HudLineSpec { size: 26.0, bold: true, align: Align::Left, color: [1.0, 0.95, 0.75], y: MARGIN },
-        1 => HudLineSpec { size: 24.0, bold: false, align: Align::Left, color: [0.85, 0.9, 0.95], y: MARGIN + 38.0 },
-        2 => HudLineSpec { size: 24.0, bold: false, align: Align::Right, color: [0.85, 0.9, 0.95], y: MARGIN },
-        3 => HudLineSpec { size: 24.0, bold: false, align: Align::Right, color: [0.85, 0.9, 0.95], y: MARGIN + 32.0 },
-        4 => HudLineSpec { size: 24.0, bold: false, align: Align::Right, color: [0.85, 0.9, 0.95], y: MARGIN + 64.0 },
-        5 => HudLineSpec { size: 20.0, bold: false, align: Align::Left, color: [0.22, 0.24, 0.28], y: viewport_h - 62.0 },
-        _ => HudLineSpec { size: 20.0, bold: false, align: Align::Left, color: [0.22, 0.24, 0.28], y: viewport_h - 40.0 },
+        0 => HudLineSpec {
+            size: 26.0,
+            bold: true,
+            align: Align::Left,
+            color: [1.0, 0.95, 0.75],
+            y: MARGIN,
+        },
+        1 => HudLineSpec {
+            size: 24.0,
+            bold: false,
+            align: Align::Left,
+            color: [0.85, 0.9, 0.95],
+            y: MARGIN + 38.0,
+        },
+        2 => HudLineSpec {
+            size: 24.0,
+            bold: false,
+            align: Align::Right,
+            color: [0.85, 0.9, 0.95],
+            y: MARGIN,
+        },
+        3 => HudLineSpec {
+            size: 24.0,
+            bold: false,
+            align: Align::Right,
+            color: [0.85, 0.9, 0.95],
+            y: MARGIN + 32.0,
+        },
+        4 => HudLineSpec {
+            size: 24.0,
+            bold: false,
+            align: Align::Right,
+            color: [0.85, 0.9, 0.95],
+            y: MARGIN + 64.0,
+        },
+        5 => HudLineSpec {
+            size: 20.0,
+            bold: false,
+            align: Align::Left,
+            color: [0.22, 0.24, 0.28],
+            y: viewport_h - 62.0,
+        },
+        _ => HudLineSpec {
+            size: 20.0,
+            bold: false,
+            align: Align::Left,
+            color: [0.22, 0.24, 0.28],
+            y: viewport_h - 40.0,
+        },
     }
 }
 
@@ -111,9 +155,8 @@ fn blend_pixel(canvas: &mut [u8], idx: usize, src_rgb: [f32; 3], src_a: f32) {
     }
     let ia = 1.0 / out_a;
     for ch in 0..3 {
-        let out = (src_rgb[ch] * src_a
-            + (canvas[idx + ch] as f32 / 255.0) * da * (1.0 - src_a))
-            * ia;
+        let out =
+            (src_rgb[ch] * src_a + (canvas[idx + ch] as f32 / 255.0) * da * (1.0 - src_a)) * ia;
         canvas[idx + ch] = (out.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     canvas[idx + 3] = (out_a * 255.0).round() as u8;
@@ -128,15 +171,21 @@ fn draw_line(
     line: &HudLineSpec,
     text: &str,
 ) {
-    let font = if line.bold { &fonts.bold } else { &fonts.regular };
+    let font = if line.bold {
+        &fonts.bold
+    } else {
+        &fonts.regular
+    };
     let size = line.size;
 
-    let metrics = font.horizontal_line_metrics(size).unwrap_or(fontdue::LineMetrics {
-        ascent: size * 0.9,
-        descent: -size * 0.3,
-        line_gap: 0.0,
-        new_line_size: size,
-    });
+    let metrics = font
+        .horizontal_line_metrics(size)
+        .unwrap_or(fontdue::LineMetrics {
+            ascent: size * 0.9,
+            descent: -size * 0.3,
+            line_gap: 0.0,
+            new_line_size: size,
+        });
 
     // Measure the line width to anchor it.
     let mut line_w = 0.0f32;
@@ -225,7 +274,14 @@ fn render_canvas(
     let mut canvas = vec![0u8; (viewport_w * viewport_h * 4) as usize];
     for idx in 0..LINE_COUNT {
         let spec = line_spec(idx, viewport_h as f32);
-        draw_line(&mut canvas, viewport_w, viewport_h, fonts, &spec, &texts[idx]);
+        draw_line(
+            &mut canvas,
+            viewport_w,
+            viewport_h,
+            fonts,
+            &spec,
+            &texts[idx],
+        );
     }
     canvas
 }
@@ -347,7 +403,10 @@ pub fn update_hud(
         format!("{:.0} FPS  |  {}", fps, mode),
         format!("POS  {:.0}, {:.0}", rig.pos[0], rig.pos[2]),
         format!("ALT  {:.0}m", rig.pos[1]),
-        format!("TREES  {} total  |  {} streamed near", world.total_trees, world.streamed_trees),
+        format!(
+            "TREES  {} total  |  {} streamed near",
+            world.total_trees, world.streamed_trees
+        ),
         "WASD / arrows move  |  Mouse look  |  Shift sprint  |  Space jump".to_string(),
         "V toggles fly  |  Esc releases cursor  |  F11 fullscreen".to_string(),
     ];

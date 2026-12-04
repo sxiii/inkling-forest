@@ -2,17 +2,14 @@
 //! camera update and Transform write.
 
 use bevy::camera::{
-    Camera, Camera2d, Camera3d, ClearColorConfig, Exposure, Hdr, PerspectiveProjection,
-    Projection,
+    Camera, Camera2d, Camera3d, ClearColorConfig, Exposure, Hdr, PerspectiveProjection, Projection,
 };
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 use bevy::render::view::{Msaa, Tonemapping};
 use bevy::ui::IsDefaultUiCamera;
-use bevy::window::{
-    CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode,
-};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::camera::{CameraRig, InputState};
 use crate::world::terrain_height;
@@ -64,7 +61,10 @@ pub fn spawn_camera(
     forest_spawn: Option<Res<crate::render::world::ForestSpawn>>,
 ) {
     if let Some(fs) = forest_spawn {
-        if params.x == SpawnParams::DEFAULT_X && params.z == SpawnParams::DEFAULT_Z && params.height.is_none() {
+        if params.x == SpawnParams::DEFAULT_X
+            && params.z == SpawnParams::DEFAULT_Z
+            && params.height.is_none()
+        {
             params.x = fs.0;
             params.z = fs.1;
         }
@@ -79,23 +79,27 @@ pub fn spawn_camera(
     commands.insert_resource(rig);
     commands.insert_resource(JumpRequested::default());
 
-    let cam = commands.spawn((
-        Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            fov,
-            near: 1.0,
-            far: 4500.0,
-            ..default()
-        }),
-        AtmosphereSettings::default(),
-        Hdr,
-        Exposure { ev100: 9.7 },
-        Tonemapping::TonyMcMapface,
-        Msaa::Off,
-        Transform::from_translation(Vec3::new(pos[0], pos[1], pos[2])),
-    )).id();
+    let cam = commands
+        .spawn((
+            Camera3d::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov,
+                near: 1.0,
+                far: 4500.0,
+                ..default()
+            }),
+            AtmosphereSettings::default(),
+            Hdr,
+            Exposure { ev100: 9.7 },
+            Tonemapping::TonyMcMapface,
+            Msaa::Off,
+            Transform::from_translation(Vec3::new(pos[0], pos[1], pos[2])),
+        ))
+        .id();
     if crate::render::quality::flag("INKLING_SSAO") {
-        commands.entity(cam).insert(ScreenSpaceAmbientOcclusion::default());
+        commands
+            .entity(cam)
+            .insert(ScreenSpaceAmbientOcclusion::default());
     }
 
     // UI camera for the HUD. Higher order so it draws on top of the 3D scene;
@@ -112,10 +116,7 @@ pub fn spawn_camera(
 }
 
 /// Write the camera Transform from the rig (once per frame).
-pub fn update_camera(
-    rig: Res<CameraRig>,
-    mut query: Query<&mut Transform, With<Camera3d>>,
-) {
+pub fn update_camera(rig: Res<CameraRig>, mut query: Query<&mut Transform, With<Camera3d>>) {
     let f = rig.forward();
     let pos = Vec3::new(rig.pos[0], rig.pos[1], rig.pos[2]);
     let forward_target = pos + Vec3::new(f[0], f[1], f[2]);

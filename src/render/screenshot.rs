@@ -9,7 +9,7 @@
 use bevy::app::{AppExit, Update};
 use bevy::ecs::message::MessageWriter;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 
 /// Screenshot mode configuration from the CLI (--screenshot / --frames).
 #[derive(Resource)]
@@ -43,10 +43,7 @@ pub fn capture_after_frames(
 }
 
 /// Observer: send AppExit::Success once the screenshot has been captured.
-fn exit_after_screenshot(
-    _: On<ScreenshotCaptured>,
-    mut writer: MessageWriter<AppExit>,
-) {
+fn exit_after_screenshot(_: On<ScreenshotCaptured>, mut writer: MessageWriter<AppExit>) {
     writer.write(AppExit::Success);
 }
 

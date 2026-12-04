@@ -5,7 +5,7 @@
 //! area, used by the scene shader as a cheap, shadowed ambient term.
 //! Ported verbatim from v1.
 
-use super::heightmap::{forest_density, terrain_height, terrain_slope, fbm, WORLD_SIZE};
+use super::heightmap::{WORLD_SIZE, fbm, forest_density, terrain_height, terrain_slope};
 
 pub const GI_CELLS: usize = 128;
 pub const GI_SIZE: usize = GI_CELLS * GI_CELLS;
@@ -39,10 +39,14 @@ pub fn bake_irradiance() -> Vec<u8> {
             let mut count = 0.0;
             for dz in -1..=1i32 {
                 for dx in -1..=1i32 {
-                    if dx == 0 && dz == 0 { continue; }
+                    if dx == 0 && dz == 0 {
+                        continue;
+                    }
                     let ox = x + dx as f32 * 96.0;
                     let oz = z + dz as f32 * 96.0;
-                    if ox < 0.0 || oz < 0.0 || ox >= WORLD_SIZE || oz >= WORLD_SIZE { continue; }
+                    if ox < 0.0 || oz < 0.0 || ox >= WORLD_SIZE || oz >= WORLD_SIZE {
+                        continue;
+                    }
                     let oh = terrain_height(ox, oz);
                     let rel = oh - h; // >0 means the neighbour towers above us
                     if rel > 20.0 {

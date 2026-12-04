@@ -94,7 +94,8 @@ pub fn terrain_height(x: f32, z: f32) -> f32 {
     let center_d = (x - 2048.0).abs() / 1600.0;
     let lobe = 1.0 - center_d.clamp(0.0, 1.0);
     let peak = 340.0 * lobe * (0.55 + 0.45 * ridged_h) * env;
-    let rolling_hills = (fbm(x * 0.0012 + 3.0, z * 0.0012 + 11.0, 41, 4) - 0.5) * 2.0 * 42.0 * (0.35 + 0.65 * env);
+    let rolling_hills =
+        (fbm(x * 0.0012 + 3.0, z * 0.0012 + 11.0, 41, 4) - 0.5) * 2.0 * 42.0 * (0.35 + 0.65 * env);
 
     let h = valley_h * (1.0 - env) + (34.0 + rolling_hills + peak).max(valley_h) * env;
     let _ = peak_mask;

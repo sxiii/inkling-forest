@@ -9,9 +9,11 @@ use bevy::image::Image;
 use bevy::math::{Vec3, Vec4};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey};
-use bevy::reflect::TypePath;
 use bevy::prelude::AlphaMode;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::reflect::TypePath;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 /// Unified scene material.
@@ -61,11 +63,7 @@ pub struct ForestMaterial {
 }
 
 impl ForestMaterial {
-    pub const fn new(
-        irradiance_image: Handle<Image>,
-        atlas: Handle<Image>,
-        lod: Vec4,
-    ) -> Self {
+    pub const fn new(irradiance_image: Handle<Image>, atlas: Handle<Image>, lod: Vec4) -> Self {
         ForestMaterial {
             // SUN_DIR_RAW = [-0.48, 0.72, 0.50]; the shader normalizes this.
             // Intensity 1.7, sun color [1.0, 0.92, 0.78].

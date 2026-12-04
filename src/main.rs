@@ -10,18 +10,20 @@ mod camera;
 mod render;
 mod world;
 
-use bevy::prelude::*;
 use bevy::pbr::MaterialPlugin;
-use bevy::window::{CursorOptions, CursorGrabMode, Window, WindowResolution, WindowPlugin};
+use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, Window, WindowPlugin, WindowResolution};
 
-use render::camera::{input_and_update, mouse_look, spawn_camera, update_camera, CursorGrabbed, SpawnParams};
+use render::camera::{
+    CursorGrabbed, SpawnParams, input_and_update, mouse_look, spawn_camera, update_camera,
+};
 use render::hud::{spawn_hud, update_hud};
-use render::screenshot::{add_screenshot_systems, ScreenshotConfig};
+use render::material::{EmbeddedShaderPlugin, ForestMaterial};
+use render::screenshot::{ScreenshotConfig, add_screenshot_systems};
 use render::sky::spawn_sky;
 use render::sun::spawn_sun;
 use render::visibility::update_visibility;
 use render::world::spawn_world;
-use render::material::{EmbeddedShaderPlugin, ForestMaterial};
 
 /// Parsed CLI arguments (verbatim from v1).
 #[derive(Default)]
@@ -60,9 +62,17 @@ fn parse_args() -> CliArgs {
             }
             "--view" => {
                 let v = it.next().expect("--view needs x,z,yaw,pitch[,height]");
-                let parts: Vec<f32> = v.split(',').map(|p| p.parse::<f32>().expect("--view coordinate")).collect();
+                let parts: Vec<f32> = v
+                    .split(',')
+                    .map(|p| p.parse::<f32>().expect("--view coordinate"))
+                    .collect();
                 // decode with optional height (fifth element)
-                let (x, z, yaw, pitch) = (parts.first().copied().unwrap_or(2048.0), parts.get(1).copied().unwrap_or(2950.0), parts.get(2).copied().unwrap_or(0.42), parts.get(3).copied().unwrap_or(-0.05));
+                let (x, z, yaw, pitch) = (
+                    parts.first().copied().unwrap_or(2048.0),
+                    parts.get(1).copied().unwrap_or(2950.0),
+                    parts.get(2).copied().unwrap_or(0.42),
+                    parts.get(3).copied().unwrap_or(-0.05),
+                );
                 let height = parts.get(4).copied();
                 view_path_x = Some(x);
                 view_z = Some(z);
@@ -73,7 +83,8 @@ fn parse_args() -> CliArgs {
             other => eprintln!("ignoring unknown argument: {other}"),
         }
     }
-    if let (Some(x), Some(z), Some(yaw), Some(pitch)) = (view_path_x, view_z, view_yaw, view_pitch) {
+    if let (Some(x), Some(z), Some(yaw), Some(pitch)) = (view_path_x, view_z, view_yaw, view_pitch)
+    {
         args.view = Some((x, z, yaw, pitch, view_height));
     }
     args
@@ -107,7 +118,13 @@ fn main() {
     .add_plugins(MaterialPlugin::<ForestMaterial>::default());
 
     // Spawn camera parameters (view override or defaults).
-    let view = cli.view.unwrap_or((SpawnParams::DEFAULT_X, SpawnParams::DEFAULT_Z, SpawnParams::DEFAULT_YAW, SpawnParams::DEFAULT_PITCH, None));
+    let view = cli.view.unwrap_or((
+        SpawnParams::DEFAULT_X,
+        SpawnParams::DEFAULT_Z,
+        SpawnParams::DEFAULT_YAW,
+        SpawnParams::DEFAULT_PITCH,
+        None,
+    ));
     app.insert_resource(SpawnParams {
         x: view.0,
         z: view.1,
@@ -147,7 +164,14 @@ fn main() {
         // transform is written.
         app.add_systems(
             Update,
-            (mouse_look, input_and_update, update_visibility, update_camera, update_hud).chain(),
+            (
+                mouse_look,
+                input_and_update,
+                update_visibility,
+                update_camera,
+                update_hud,
+            )
+                .chain(),
         );
     }
 

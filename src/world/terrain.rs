@@ -5,7 +5,7 @@
 use super::field::{Field, HF_SEGS, HF_SPACING};
 use super::forest::stand_density;
 use super::heightmap::{fbm, terrain_slope};
-use super::mesh::{kind, MeshOut};
+use super::mesh::{MeshOut, kind};
 
 #[inline]
 fn terrain_color(x: f32, z: f32, h: f32, slope: f32) -> [f32; 3] {
@@ -40,7 +40,11 @@ fn terrain_color(x: f32, z: f32, h: f32, slope: f32) -> [f32; 3] {
         ];
     } else if slope > 0.34 {
         // dirt track / scree
-        return [dirt[0] * grass_mod, dirt[1] * grass_mod, dirt[2] * grass_mod];
+        return [
+            dirt[0] * grass_mod,
+            dirt[1] * grass_mod,
+            dirt[2] * grass_mod,
+        ];
     }
     // grass
     grass
@@ -61,7 +65,13 @@ pub fn build_terrain(field: &Field) -> MeshOut {
             let slope = terrain_slope(x, z);
             let c = terrain_color(x, z, h, slope);
             let d = stand_density(field, x, z);
-            m.vertex([x, h, z], normal, [c[0], c[1], c[2], d], [x / 8.0, z / 8.0], [kind::TERRAIN, 0.0]);
+            m.vertex(
+                [x, h, z],
+                normal,
+                [c[0], c[1], c[2], d],
+                [x / 8.0, z / 8.0],
+                [kind::TERRAIN, 0.0],
+            );
         }
     }
     for j in 0..seg {

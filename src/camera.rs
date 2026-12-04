@@ -9,8 +9,8 @@ use crate::world::terrain_height;
 #[derive(Clone, Debug, Resource)]
 pub struct CameraRig {
     pub pos: [f32; 3],
-    pub yaw: f32,       // radians; 0 = looking toward -Z (north)
-    pub pitch: f32,     // radians; + = looking up, clamped
+    pub yaw: f32,   // radians; 0 = looking toward -Z (north)
+    pub pitch: f32, // radians; + = looking up, clamped
     pub velocity: [f32; 3],
     pub on_ground: bool,
     pub fly: bool,
@@ -117,7 +117,11 @@ impl CameraRig {
             let speed = Self::FLY_SPEED * (if input.sprint { 1.7 } else { 1.0 });
             let w = len(wish);
             self.velocity = if w > 1e-4 {
-                [wish[0] / w * speed, wish[1] / w * speed, wish[2] / w * speed]
+                [
+                    wish[0] / w * speed,
+                    wish[1] / w * speed,
+                    wish[2] / w * speed,
+                ]
             } else {
                 [0.0, 0.0, 0.0]
             };
@@ -164,4 +168,3 @@ impl CameraRig {
         self.pos[2] = self.pos[2].clamp(0.5, 4095.5);
     }
 }
-

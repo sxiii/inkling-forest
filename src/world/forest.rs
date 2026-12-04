@@ -6,8 +6,8 @@ use rand::{RngExt, SeedableRng};
 
 use super::atlas::{tile, tile_rect};
 use super::field::Field;
-use super::heightmap::{fbm, value_noise, WORLD_SIZE};
-use super::mesh::{add, cross, kind, mul, norm, MeshOut, V3};
+use super::heightmap::{WORLD_SIZE, fbm, value_noise};
+use super::mesh::{MeshOut, V3, add, cross, kind, mul, norm};
 use super::trees::{Species, VARIANTS};
 
 #[derive(Clone, Copy, Debug)]
@@ -34,7 +34,10 @@ pub fn cell_id(x: f32, z: f32) -> usize {
 }
 
 pub fn cell_center(cell: usize) -> (f32, f32) {
-    (((cell % GRID_CELLS) as f32 + 0.5) * CELL_SIZE, ((cell / GRID_CELLS) as f32 + 0.5) * CELL_SIZE)
+    (
+        ((cell % GRID_CELLS) as f32 + 0.5) * CELL_SIZE,
+        ((cell / GRID_CELLS) as f32 + 0.5) * CELL_SIZE,
+    )
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -75,7 +78,8 @@ pub fn place_trees(field: &Field) -> Vec<TreeInstance> {
             // species: pine on higher / drier ground, birch on edges and in patches
             let dry = fbm(x * 0.0035 + 21.0, z * 0.0035 - 4.0, 71, 3) + (h - 20.0) * 0.006;
             let birch_patch = fbm(x * 0.006 - 3.0, z * 0.006 + 17.0, 191, 3);
-            let w_birch = (0.03 + 0.35 * (1.0 - d) + smoothstep(0.58, 0.72, birch_patch) * 0.55).min(0.7);
+            let w_birch =
+                (0.03 + 0.35 * (1.0 - d) + smoothstep(0.58, 0.72, birch_patch) * 0.55).min(0.7);
             let w_pine = smoothstep(0.5, 0.66, dry) * 0.8;
             let species = if r_sp < w_birch * 0.6 {
                 Species::Birch
@@ -85,7 +89,11 @@ pub fn place_trees(field: &Field) -> Vec<TreeInstance> {
                 Species::Spruce
             };
             // stand structure: canopy trees + an understorey of young trees
-            let scale = if r_scale < 0.28 { 0.22 + 0.38 * r_scale2 } else { 0.68 + 0.5 * r_scale2 * r_scale2 + 0.12 * value_noise(x * 0.02, z * 0.02, 5) };
+            let scale = if r_scale < 0.28 {
+                0.22 + 0.38 * r_scale2
+            } else {
+                0.68 + 0.5 * r_scale2 * r_scale2 + 0.12 * value_noise(x * 0.02, z * 0.02, 5)
+            };
             trees.push(TreeInstance {
                 x,
                 base_y: h,
@@ -129,7 +137,16 @@ pub fn build_proxy_cell(trees: &[TreeInstance], dims: &[[(f32, f32); VARIANTS]; 
             let center = add(base, [0.0, ht * 0.5, 0.0]);
             let nl = norm(add(add(mul(u, -0.55), [0.0, 0.55, 0.0]), mul(cn, 0.3)));
             let nr = norm(add(add(mul(u, 0.55), [0.0, 0.55, 0.0]), mul(cn, 0.3)));
-            m.card(center, mul(u, 2.0 * hw), [0.0, -ht, 0.0], side_rect, col, kind::PROXY, 0.0, [nl, nr, nr, nl]);
+            m.card(
+                center,
+                mul(u, 2.0 * hw),
+                [0.0, -ht, 0.0],
+                side_rect,
+                col,
+                kind::PROXY,
+                0.0,
+                [nl, nr, nr, nl],
+            );
         }
         let top_y = match t.species {
             Species::Spruce => 0.42,
@@ -138,17 +155,45 @@ pub fn build_proxy_cell(trees: &[TreeInstance], dims: &[[(f32, f32); VARIANTS]; 
         };
         let (sa, ca) = t.yaw.sin_cos();
         let up = [0.0, 1.0, 0.0];
-        m.card(add(base, [0.0, ht * top_y, 0.0]), [ca * 2.0 * hw, 0.0, sa * 2.0 * hw], [-sa * 2.0 * hw, 0.0, ca * 2.0 * hw], top_rect, col, kind::PROXY, 1.0, [up; 4]);
+        m.card(
+            add(base, [0.0, ht * top_y, 0.0]),
+            [ca * 2.0 * hw, 0.0, sa * 2.0 * hw],
+            [-sa * 2.0 * hw, 0.0, ca * 2.0 * hw],
+            top_rect,
+            col,
+            kind::PROXY,
+            1.0,
+            [up; 4],
+        );
     }
     m
 }
 
-fn crossed(m: &mut MeshOut, base: V3, yaw: f32, w: f32, h: f32, n: usize, rect: [f32; 4], col: [f32; 4], ground_n: V3) {
+fn crossed(
+    m: &mut MeshOut,
+    base: V3,
+    yaw: f32,
+    w: f32,
+    h: f32,
+    n: usize,
+    rect: [f32; 4],
+    col: [f32; 4],
+    ground_n: V3,
+) {
     for k in 0..n {
         let a = yaw + k as f32 * std::f32::consts::PI / n as f32;
         let u = [a.cos() * w, 0.0, a.sin() * w];
         let nrm = norm(add(mul(ground_n, 0.8), mul(norm([-u[2], 0.0, u[0]]), 0.2)));
-        m.card(add(base, [0.0, h * 0.5 - 0.04, 0.0]), u, [0.0, -h, 0.0], rect, col, kind::GROUND_CARD, 0.0, [nrm; 4]);
+        m.card(
+            add(base, [0.0, h * 0.5 - 0.04, 0.0]),
+            u,
+            [0.0, -h, 0.0],
+            rect,
+            col,
+            kind::GROUND_CARD,
+            0.0,
+            [nrm; 4],
+        );
     }
 }
 
@@ -163,10 +208,26 @@ fn rock(m: &mut MeshOut, rng: &mut SmallRng, c: V3, r: f32) {
         for k in 0..=segs {
             let ph = k as f32 / segs as f32 * std::f32::consts::TAU;
             let d = [th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin()];
-            let bump = 0.75 + 0.5 * value_noise(d[0] * 2.3 + d[1] * 1.7 + 7.0, d[2] * 2.3 - d[1] * 1.1, seed);
-            let p = [c[0] + d[0] * r * bump, c[1] + d[1] * r * squash * bump, c[2] + d[2] * r * bump];
+            let bump = 0.75
+                + 0.5 * value_noise(d[0] * 2.3 + d[1] * 1.7 + 7.0, d[2] * 2.3 - d[1] * 1.1, seed);
+            let p = [
+                c[0] + d[0] * r * bump,
+                c[1] + d[1] * r * squash * bump,
+                c[2] + d[2] * r * bump,
+            ];
             let shade = 0.85 + 0.3 * rng.random::<f32>();
-            m.vertex(p, d, [0.46 * shade, 0.45 * shade, 0.43 * shade, 0.55 + 0.45 * (d[1] * 0.5 + 0.5)], [k as f32 / segs as f32, i as f32 / rings as f32], [kind::ROCK, 0.0]);
+            m.vertex(
+                p,
+                d,
+                [
+                    0.46 * shade,
+                    0.45 * shade,
+                    0.43 * shade,
+                    0.55 + 0.45 * (d[1] * 0.5 + 0.5),
+                ],
+                [k as f32 / segs as f32, i as f32 / rings as f32],
+                [kind::ROCK, 0.0],
+            );
         }
     }
     let row = (segs + 1) as u32;
@@ -197,7 +258,11 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
         if field.slope(x, z) > 0.7 {
             return None;
         }
-        Some(([x, field.height(x, z), z], field.normal(x, z), stand_density(field, x, z)))
+        Some((
+            [x, field.height(x, z), z],
+            field.normal(x, z),
+            stand_density(field, x, z),
+        ))
     };
     let grass = tile_rect(tile::GRASS);
     let fern = tile_rect(tile::FERN);
@@ -212,7 +277,17 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             }
             let s = 0.6 + 0.6 * rng.random::<f32>();
             let tint = 0.85 + 0.3 * rng.random::<f32>();
-            crossed(&mut m, p, rng.random::<f32>() * 6.28, 0.9 * s, 0.75 * s, 3, grass, [tint, tint, tint * 0.9, 0.75], n);
+            crossed(
+                &mut m,
+                p,
+                rng.random::<f32>() * 6.28,
+                0.9 * s,
+                0.75 * s,
+                3,
+                grass,
+                [tint, tint, tint * 0.9, 0.75],
+                n,
+            );
         }
     }
     let n_fern = (380.0 * canopy) as usize;
@@ -225,13 +300,23 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             let fronds = 5 + (rng.random::<f32>() * 3.0) as usize;
             let tint = 0.85 + 0.3 * rng.random::<f32>();
             for k in 0..fronds {
-                let a = k as f32 / fronds as f32 * std::f32::consts::TAU + rng.random::<f32>() * 0.5;
+                let a =
+                    k as f32 / fronds as f32 * std::f32::consts::TAU + rng.random::<f32>() * 0.5;
                 let elev = 0.55 + 0.35 * rng.random::<f32>();
                 let dir = [a.cos() * elev.cos(), elev.sin(), a.sin() * elev.cos()];
                 let len = 1.0 * s;
                 let side = norm(cross(dir, [0.0, 1.0, 0.0]));
                 let nrm = norm(add(mul(n, 0.7), mul(dir, 0.3)));
-                m.card(add(p, mul(dir, len * 0.5)), mul(side, len * 0.55), mul(dir, -len), fern, [tint, tint, tint * 0.9, 0.8], kind::GROUND_CARD, 0.0, [nrm; 4]);
+                m.card(
+                    add(p, mul(dir, len * 0.5)),
+                    mul(side, len * 0.55),
+                    mul(dir, -len),
+                    fern,
+                    [tint, tint, tint * 0.9, 0.8],
+                    kind::GROUND_CARD,
+                    0.0,
+                    [nrm; 4],
+                );
             }
         }
     }
@@ -243,7 +328,17 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             }
             let s = 0.6 + 0.5 * rng.random::<f32>();
             let tint = 0.85 + 0.3 * rng.random::<f32>();
-            crossed(&mut m, p, rng.random::<f32>() * 6.28, 0.8 * s, 0.45 * s, 2, bil, [tint, tint, tint, 0.7], n);
+            crossed(
+                &mut m,
+                p,
+                rng.random::<f32>() * 6.28,
+                0.8 * s,
+                0.45 * s,
+                2,
+                bil,
+                [tint, tint, tint, 0.7],
+                n,
+            );
         }
     }
     let n_litter = (170.0 * canopy) as usize;
@@ -254,7 +349,16 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             let t1 = norm(cross(n, [a.cos(), 0.0, a.sin()]));
             let t2 = cross(t1, n);
             let tint = 0.8 + 0.3 * rng.random::<f32>();
-            m.card(add(p, mul(n, 0.04)), mul(t1, s), mul(t2, s), litter, [tint, tint, tint, 0.85], kind::GROUND_CARD, 0.0, [n; 4]);
+            m.card(
+                add(p, mul(n, 0.04)),
+                mul(t1, s),
+                mul(t2, s),
+                litter,
+                [tint, tint, tint, 0.85],
+                kind::GROUND_CARD,
+                0.0,
+                [n; 4],
+            );
         }
     }
     for _ in 0..(3.0 + 6.0 * rng.random::<f32>()) as usize {
@@ -272,14 +376,24 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             let r = 0.12 + 0.18 * rng.random::<f32>();
             let q = [p[0] + a.cos() * len, 0.0, p[2] + a.sin() * len];
             let q = [q[0], field.height(q[0], q[2]), q[2]];
-            let path: Vec<V3> = (0..=4).map(|i| {
-                let f = i as f32 / 4.0;
-                let x = p[0] + (q[0] - p[0]) * f;
-                let z = p[2] + (q[2] - p[2]) * f;
-                [x, field.height(x, z) + r * 0.75, z]
-            }).collect();
+            let path: Vec<V3> = (0..=4)
+                .map(|i| {
+                    let f = i as f32 / 4.0;
+                    let x = p[0] + (q[0] - p[0]) * f;
+                    let z = p[2] + (q[2] - p[2]) * f;
+                    [x, field.height(x, z) + r * 0.75, z]
+                })
+                .collect();
             let radii: Vec<f32> = (0..=4).map(|i| r * (1.0 - 0.35 * i as f32 / 4.0)).collect();
-            m.tube(&path, &radii, 7, |_, _| [0.50, 0.44, 0.38, 0.7], kind::BARK, 1.0, true);
+            m.tube(
+                &path,
+                &radii,
+                7,
+                |_, _| [0.50, 0.44, 0.38, 0.7],
+                kind::BARK,
+                1.0,
+                true,
+            );
         }
     }
     for t in trees.iter().take((canopy * 3.0) as usize) {
@@ -288,7 +402,15 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
         let r = 0.18 + 0.2 * (t.tint - 0.84) * 3.0;
         let h = field.height(x, z);
         let path = [[x, h - 0.2, z], [x, h + 0.25, z], [x, h + 0.45, z]];
-        m.tube(&path, &[r * 1.3, r, r * 0.95], 8, |_, _| [0.52, 0.44, 0.38, 0.75], kind::BARK, 1.0, true);
+        m.tube(
+            &path,
+            &[r * 1.3, r, r * 0.95],
+            8,
+            |_, _| [0.52, 0.44, 0.38, 0.75],
+            kind::BARK,
+            1.0,
+            true,
+        );
     }
     m
 }

@@ -10,16 +10,17 @@ use bevy::mesh::{Indices, Mesh, Mesh3d, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use crate::render::material::{tint_tag, ForestMaterial};
-use crate::world::atlas::{tile, Atlas, ATLAS, MIP_LEVELS};
-use crate::world::bake::{bake_irradiance, GI_CELLS};
+use crate::render::material::{ForestMaterial, tint_tag};
+use crate::world::atlas::{ATLAS, Atlas, MIP_LEVELS, tile};
+use crate::world::bake::{GI_CELLS, bake_irradiance};
 use crate::world::field::Field;
 use crate::world::forest::{
-    build_proxy_cell, cell_center, find_forest_spawn, partition_cells, place_trees, TreeInstance, GRID_CELLS,
+    GRID_CELLS, TreeInstance, build_proxy_cell, cell_center, find_forest_spawn, partition_cells,
+    place_trees,
 };
 use crate::world::mesh::MeshOut;
 use crate::world::terrain::build_terrain;
-use crate::world::trees::{build_tree, Detail, SPECIES, VARIANTS};
+use crate::world::trees::{Detail, SPECIES, VARIANTS, build_tree};
 
 /// Full-detail trees fade out over FULL_END..FULL_END+FADE.
 pub const FULL_END: f32 = 95.0;
@@ -54,7 +55,10 @@ pub struct WorldAssets {
 pub struct ForestSpawn(pub f32, pub f32);
 
 pub fn mesh_from_out(m: &MeshOut) -> Mesh {
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, m.positions.clone());
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals.clone());
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.colors.clone());
@@ -81,7 +85,11 @@ fn build_irradiance_image(assets: &mut Assets<Image>, field: &Field) -> Handle<I
         }
     }
     let image = Image::new(
-        Extent3d { width: GI_CELLS as u32, height: GI_CELLS as u32, depth_or_array_layers: 1 },
+        Extent3d {
+            width: GI_CELLS as u32,
+            height: GI_CELLS as u32,
+            depth_or_array_layers: 1,
+        },
         TextureDimension::D2,
         data,
         TextureFormat::Rgba8Unorm,
@@ -92,7 +100,11 @@ fn build_irradiance_image(assets: &mut Assets<Image>, field: &Field) -> Handle<I
 
 fn atlas_image(data: Vec<u8>) -> Image {
     let mut image = Image::new_uninit(
-        Extent3d { width: ATLAS as u32, height: ATLAS as u32, depth_or_array_layers: 1 },
+        Extent3d {
+            width: ATLAS as u32,
+            height: ATLAS as u32,
+            depth_or_array_layers: 1,
+        },
         TextureDimension::D2,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
@@ -142,8 +154,20 @@ pub fn spawn_world(
             let mid = build_tree(*s, v, Detail::Mid);
             dims[si][v] = (full.half_w, full.height);
             if v == 0 {
-                atlas.raster_impostor(tile::IMPOSTOR_SIDE + si, &full.mesh, full.half_w, full.height, false);
-                atlas.raster_impostor(tile::IMPOSTOR_TOP + si, &full.mesh, full.half_w, full.height, true);
+                atlas.raster_impostor(
+                    tile::IMPOSTOR_SIDE + si,
+                    &full.mesh,
+                    full.half_w,
+                    full.height,
+                    false,
+                );
+                atlas.raster_impostor(
+                    tile::IMPOSTOR_TOP + si,
+                    &full.mesh,
+                    full.half_w,
+                    full.height,
+                    true,
+                );
             }
             tri_full += full.mesh.triangle_count();
             tri_mid += mid.mesh.triangle_count();
@@ -162,7 +186,11 @@ pub fn spawn_world(
     let material = materials.add(forest_mat);
 
     let terrain = build_terrain(&field);
-    commands.spawn((Mesh3d(meshes.add(mesh_from_out(&terrain))), MeshMaterial3d(material.clone()), Transform::default()));
+    commands.spawn((
+        Mesh3d(meshes.add(mesh_from_out(&terrain))),
+        MeshMaterial3d(material.clone()),
+        Transform::default(),
+    ));
 
     let mut proxy_per_cell = vec![None; GRID_CELLS * GRID_CELLS];
     for (cell, list) in cells.iter().enumerate() {
@@ -222,7 +250,16 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
         // small trees switch to mid detail earlier
         let full_end = FULL_END * (0.5 + 0.5 * t.scale.min(1.0));
         if !crate::render::quality::flag("INKLING_VRANGE") {
-            out.push(commands.spawn((Mesh3d(world.full_meshes[mi].clone()), MeshMaterial3d(world.material.clone()), tag, transform)).id());
+            out.push(
+                commands
+                    .spawn((
+                        Mesh3d(world.full_meshes[mi].clone()),
+                        MeshMaterial3d(world.material.clone()),
+                        tag,
+                        transform,
+                    ))
+                    .id(),
+            );
             continue;
         }
         out.push(
@@ -232,7 +269,11 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                     MeshMaterial3d(world.material.clone()),
                     tag.clone(),
                     transform,
-                    VisibilityRange { start_margin: 0.0..0.0, end_margin: full_end..full_end + FADE * 0.7, use_aabb: false },
+                    VisibilityRange {
+                        start_margin: 0.0..0.0,
+                        end_margin: full_end..full_end + FADE * 0.7,
+                        use_aabb: false,
+                    },
                 ))
                 .id(),
         );
@@ -243,7 +284,11 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                     MeshMaterial3d(world.material.clone()),
                     tag,
                     transform,
-                    VisibilityRange { start_margin: full_end..full_end + FADE * 0.7, end_margin: MID_END..MID_END + FADE, use_aabb: false },
+                    VisibilityRange {
+                        start_margin: full_end..full_end + FADE * 0.7,
+                        end_margin: MID_END..MID_END + FADE,
+                        use_aabb: false,
+                    },
                 ))
                 .id(),
         );

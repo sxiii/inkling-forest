@@ -1,7 +1,7 @@
 //! Cached height / density grids so placement and the terrain mesh agree
 //! exactly (trees sit on the rendered surface, not the analytic one).
 
-use super::heightmap::{forest_density, terrain_height, WORLD_SIZE};
+use super::heightmap::{WORLD_SIZE, forest_density, terrain_height};
 
 pub const HF_SEGS: usize = 512;
 pub const HF_SPACING: f32 = WORLD_SIZE / HF_SEGS as f32;
@@ -54,7 +54,13 @@ impl Field {
     }
 
     pub fn density(&self, x: f32, z: f32) -> f32 {
-        Self::bilerp(&self.density, DENSITY_SEGS, WORLD_SIZE / DENSITY_SEGS as f32, x, z)
+        Self::bilerp(
+            &self.density,
+            DENSITY_SEGS,
+            WORLD_SIZE / DENSITY_SEGS as f32,
+            x,
+            z,
+        )
     }
 
     pub fn slope(&self, x: f32, z: f32) -> f32 {
