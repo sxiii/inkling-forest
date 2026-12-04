@@ -1,0 +1,91 @@
+//! Streaming around the camera: per-tree LOD entities for nearby cells,
+//! ground cover for the closest cells, impostor cards elsewhere.
+
+use bevy::camera::visibility::Visibility;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::Mesh3d;
+use bevy::prelude::*;
+
+use crate::camera::CameraRig;
+use crate::render::world::{
+    cell_center_xz, mesh_from_out, spawn_cell_trees, WorldAssets, GROUND_IN, GROUND_OUT, MID_END, STREAM_IN, STREAM_OUT,
+};
+use crate::world::forest::build_groundcover_cell;
+use crate::world::GRID_CELLS;
+
+const TREE_CELLS_PER_FRAME: usize = 6;
+const GROUND_CELLS_PER_FRAME: usize = 2;
+
+pub fn update_visibility(
+    mut commands: Commands,
+    mut world: ResMut<WorldAssets>,
+    rig: Res<CameraRig>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut vis: Query<&mut Visibility>,
+) {
+    let (cx, cz) = (rig.pos[0], rig.pos[2]);
+    let unlimited = !world.warm;
+    world.warm = true;
+
+    let mut want_trees: Vec<(f32, usize)> = Vec::new();
+    let mut want_ground: Vec<(f32, usize)> = Vec::new();
+    for cell in 0..GRID_CELLS * GRID_CELLS {
+        let (x, z) = cell_center_xz(cell);
+        let d = (x - cx).hypot(z - cz);
+        if !world.cells[cell].is_empty() {
+            if d < STREAM_IN && world.tree_entities[cell].is_none() && crate::render::quality::flag("INKLING_TREES") {
+                want_trees.push((d, cell));
+            } else if d > STREAM_OUT {
+                if let Some(list) = world.tree_entities[cell].take() {
+                    world.streamed_trees -= list.len() / 2;
+                    for e in list {
+                        commands.entity(e).despawn();
+                    }
+                }
+            }
+            // impostors are only needed where mid trees have faded
+            let show = d > MID_END - 46.0;
+            if show != world.proxy_visible[cell] {
+                world.proxy_visible[cell] = show;
+                if let Some(e) = world.proxy_per_cell[cell] {
+                    if let Ok(mut v) = vis.get_mut(e) {
+                        *v = if show { Visibility::Visible } else { Visibility::Hidden };
+                    }
+                }
+            }
+        }
+        if d < GROUND_IN && world.ground[cell].is_none() && crate::render::quality::flag("INKLING_GROUND") {
+            want_ground.push((d, cell));
+        } else if d > GROUND_OUT {
+            if let Some(e) = world.ground[cell].take() {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+
+    want_trees.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let budget = if unlimited { usize::MAX } else { TREE_CELLS_PER_FRAME };
+    for &(_, cell) in want_trees.iter().take(budget) {
+        let list = spawn_cell_trees(&mut commands, &world, cell);
+        world.streamed_trees += list.len() / 2;
+        world.tree_entities[cell] = Some(list);
+    }
+
+    want_ground.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let budget = if unlimited { usize::MAX } else { GROUND_CELLS_PER_FRAME };
+    for &(_, cell) in want_ground.iter().take(budget) {
+        let m = build_groundcover_cell(&world.field, cell, &world.cells[cell]);
+        if m.indices.is_empty() {
+            continue;
+        }
+        let e = commands
+            .spawn((
+                Mesh3d(meshes.add(mesh_from_out(&m))),
+                MeshMaterial3d(world.material.clone()),
+                Transform::default(),
+                NotShadowCaster,
+            ))
+            .id();
+        world.ground[cell] = Some(e);
+    }
+}

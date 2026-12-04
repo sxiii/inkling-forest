@@ -1,0 +1,45 @@
+[package]
+name = "inkling-forest"
+version = "2.0.0"
+edition = "2024"
+description = "Inkling Forest v2 — realistic forest demo built on the Bevy engine"
+license = "MIT"
+repository = "https://github.com/example/inkling-forest"
+default-run = "inkling-forest"
+
+[dependencies]
+bevy = { version = "0.20", default-features = true }
+fontdue = "0.9"
+rand = "0.10"
+bytemuck = { version = "1.5", features = ["derive"] }
+
+# ---------------------------------------------------------------------------
+# Aggressive compiler pipeline:
+#   - Fat LTO:  whole-program optimization across crate boundaries
+#   - PGO:      build with RUSTFLAGS="-Cprofile-generate=<prof-dir>", run a
+#               representative workload (e.g. a screenshot run), merge with
+#               `llvm-profdata merge <prof-dir>/*.profraw -o <prof-dir>/inkling_forest.profdata`,
+#               then rebuild with RUSTFLAGS="-Cprofile-use=<prof-dir>/inkling_forest.profdata".
+#               The merged profile is kept out of the repo; it does not need to
+#               be committed.
+#   - BOLT:     post-link binary optimization (llvm-bolt). With no `perf`
+#               available in this environment, the sampling flow is not
+#               available; the instrumentation flow is:
+#               `llvm-bolt --instrument --instrumentation-file=<fdata> <bin>`,
+#               run the instrumented binary on a representative workload, then
+#               `llvm-bolt <bin> --data=<fdata> -o <bin-optimized>`.
+#               llvm-bolt 23.1.5 is present at /usr/bin/llvm-bolt.
+# ---------------------------------------------------------------------------
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
