@@ -169,6 +169,7 @@ pub fn build_proxy_cell(trees: &[TreeInstance], dims: &[[(f32, f32); VARIANTS]; 
     m
 }
 
+#[allow(clippy::too_many_arguments)]
 fn crossed(
     m: &mut MeshOut,
     base: V3,
@@ -280,7 +281,7 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             crossed(
                 &mut m,
                 p,
-                rng.random::<f32>() * 6.28,
+                rng.random::<f32>() * std::f32::consts::TAU,
                 0.9 * s,
                 0.75 * s,
                 3,
@@ -331,7 +332,7 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             crossed(
                 &mut m,
                 p,
-                rng.random::<f32>() * 6.28,
+                rng.random::<f32>() * std::f32::consts::TAU,
                 0.8 * s,
                 0.45 * s,
                 2,
@@ -345,7 +346,7 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
     for _ in 0..n_litter {
         if let Some((p, n, _)) = place(&mut rng) {
             let s = 1.4 + 1.4 * rng.random::<f32>();
-            let a = rng.random::<f32>() * 6.28;
+            let a = rng.random::<f32>() * std::f32::consts::TAU;
             let t1 = norm(cross(n, [a.cos(), 0.0, a.sin()]));
             let t2 = cross(t1, n);
             let tint = 0.8 + 0.3 * rng.random::<f32>();
@@ -371,7 +372,7 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
     let n_logs = (canopy * 4.0 * rng.random::<f32>()) as usize;
     for _ in 0..n_logs {
         if let Some((p, _, _)) = place(&mut rng) {
-            let a = rng.random::<f32>() * 6.28;
+            let a = rng.random::<f32>() * std::f32::consts::TAU;
             let len = 4.0 + 6.0 * rng.random::<f32>();
             let r = 0.12 + 0.18 * rng.random::<f32>();
             let q = [p[0] + a.cos() * len, 0.0, p[2] + a.sin() * len];

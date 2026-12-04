@@ -90,6 +90,7 @@ fn foliage(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn trunk(
     m: &mut MeshOut,
     rng: &mut SmallRng,

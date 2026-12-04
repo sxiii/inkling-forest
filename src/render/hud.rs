@@ -272,16 +272,9 @@ fn render_canvas(
     viewport_h: u32,
 ) -> Vec<u8> {
     let mut canvas = vec![0u8; (viewport_w * viewport_h * 4) as usize];
-    for idx in 0..LINE_COUNT {
+    for (idx, text) in texts.iter().enumerate() {
         let spec = line_spec(idx, viewport_h as f32);
-        draw_line(
-            &mut canvas,
-            viewport_w,
-            viewport_h,
-            fonts,
-            &spec,
-            &texts[idx],
-        );
+        draw_line(&mut canvas, viewport_w, viewport_h, fonts, &spec, text);
     }
     canvas
 }

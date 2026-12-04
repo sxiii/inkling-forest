@@ -30,7 +30,7 @@ pub fn capture_after_frames(
     config: Res<ScreenshotConfig>,
 ) {
     counter.0 += 1;
-    if counter.0 % 10 == 0 {
+    if counter.0.is_multiple_of(10) {
         info!("screenshot: frame {}", counter.0);
     }
     if counter.0 == config.frames {

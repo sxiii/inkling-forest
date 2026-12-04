@@ -60,14 +60,13 @@ pub fn spawn_camera(
     mut params: ResMut<SpawnParams>,
     forest_spawn: Option<Res<crate::render::world::ForestSpawn>>,
 ) {
-    if let Some(fs) = forest_spawn {
-        if params.x == SpawnParams::DEFAULT_X
-            && params.z == SpawnParams::DEFAULT_Z
-            && params.height.is_none()
-        {
-            params.x = fs.0;
-            params.z = fs.1;
-        }
+    if let Some(fs) = forest_spawn
+        && params.x == SpawnParams::DEFAULT_X
+        && params.z == SpawnParams::DEFAULT_Z
+        && params.height.is_none()
+    {
+        params.x = fs.0;
+        params.z = fs.1;
     }
     let pos = params.spawn_position();
     let mut rig = CameraRig::new([pos[0], pos[1], pos[2]]);
@@ -138,14 +137,16 @@ pub fn input_and_update(
     mut window_cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     // ---- held-key movement state ----
-    let mut state = InputState::default();
-    state.forward = input.pressed(KeyCode::KeyW) || input.pressed(KeyCode::ArrowUp);
-    state.back = input.pressed(KeyCode::KeyS) || input.pressed(KeyCode::ArrowDown);
-    state.left = input.pressed(KeyCode::KeyA) || input.pressed(KeyCode::ArrowLeft);
-    state.right = input.pressed(KeyCode::KeyD) || input.pressed(KeyCode::ArrowRight);
-    state.up = input.pressed(KeyCode::KeyE);
-    state.down = input.pressed(KeyCode::KeyR);
-    state.sprint = input.pressed(KeyCode::ShiftLeft) || input.pressed(KeyCode::ShiftRight);
+    let mut state = InputState {
+        forward: input.pressed(KeyCode::KeyW) || input.pressed(KeyCode::ArrowUp),
+        back: input.pressed(KeyCode::KeyS) || input.pressed(KeyCode::ArrowDown),
+        left: input.pressed(KeyCode::KeyA) || input.pressed(KeyCode::ArrowLeft),
+        right: input.pressed(KeyCode::KeyD) || input.pressed(KeyCode::ArrowRight),
+        up: input.pressed(KeyCode::KeyE),
+        down: input.pressed(KeyCode::KeyR),
+        sprint: input.pressed(KeyCode::ShiftLeft) || input.pressed(KeyCode::ShiftRight),
+        ..default()
+    };
 
     // ---- one-shot keys ----
     if input.just_pressed(KeyCode::Space) {

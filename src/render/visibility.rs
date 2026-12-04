@@ -39,26 +39,26 @@ pub fn update_visibility(
                 && crate::render::quality::flag("INKLING_TREES")
             {
                 want_trees.push((d, cell));
-            } else if d > STREAM_OUT {
-                if let Some(list) = world.tree_entities[cell].take() {
-                    world.streamed_trees -= list.len() / 2;
-                    for e in list {
-                        commands.entity(e).despawn();
-                    }
+            } else if d > STREAM_OUT
+                && let Some(list) = world.tree_entities[cell].take()
+            {
+                world.streamed_trees -= list.len() / 2;
+                for e in list {
+                    commands.entity(e).despawn();
                 }
             }
             // impostors are only needed where mid trees have faded
             let show = d > MID_END - 46.0;
             if show != world.proxy_visible[cell] {
                 world.proxy_visible[cell] = show;
-                if let Some(e) = world.proxy_per_cell[cell] {
-                    if let Ok(mut v) = vis.get_mut(e) {
-                        *v = if show {
-                            Visibility::Visible
-                        } else {
-                            Visibility::Hidden
-                        };
-                    }
+                if let Some(e) = world.proxy_per_cell[cell]
+                    && let Ok(mut v) = vis.get_mut(e)
+                {
+                    *v = if show {
+                        Visibility::Visible
+                    } else {
+                        Visibility::Hidden
+                    };
                 }
             }
         }
@@ -67,10 +67,10 @@ pub fn update_visibility(
             && crate::render::quality::flag("INKLING_GROUND")
         {
             want_ground.push((d, cell));
-        } else if d > GROUND_OUT {
-            if let Some(e) = world.ground[cell].take() {
-                commands.entity(e).despawn();
-            }
+        } else if d > GROUND_OUT
+            && let Some(e) = world.ground[cell].take()
+        {
+            commands.entity(e).despawn();
         }
     }
 

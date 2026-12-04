@@ -12,7 +12,7 @@ fn hash2(ix: i32, iz: i32, seed: u32) -> f32 {
         ^ seed.wrapping_mul(1220703125);
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     h = h ^ (h >> 16);
-    h as u32 as f32 / u32::MAX as f32
+    h as f32 / u32::MAX as f32
 }
 
 #[inline]
@@ -70,8 +70,7 @@ pub fn ridged(x: f32, z: f32, seed: u32, octaves: u32) -> f32 {
 
 /// Distance to the valley line (gentle forest valley).
 fn valley_dist(x: f32, z: f32) -> f32 {
-    let d = ((x - 2048.0).powi(2) as f32 + (z - 2400.0).powi(2) as f32).sqrt();
-    d
+    ((x - 2048.0).powi(2) + (z - 2400.0).powi(2)).sqrt()
 }
 
 fn mountain_envelope(z: f32) -> f32 {
@@ -107,8 +106,7 @@ pub fn terrain_slope(x: f32, z: f32) -> f32 {
     let d = 12.0;
     let hx = terrain_height(x + d, z) - terrain_height(x - d, z);
     let hz = terrain_height(x, z + d) - terrain_height(x, z - d);
-    let grad = (hx * hx + hz * hz).sqrt() / (2.0 * d);
-    grad
+    (hx * hx + hz * hz).sqrt() / (2.0 * d)
 }
 
 /// Forest density mask in [0,1] for the area around (x, z).

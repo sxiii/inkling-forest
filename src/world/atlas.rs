@@ -105,6 +105,7 @@ impl Atlas {
 
     /// Anti-aliased tapered capsule from p0 (radius r0) to p1 (radius r1).
     /// `shade` darkens one side to fake roundness.
+    #[allow(clippy::too_many_arguments)]
     pub fn capsule(
         &mut self,
         t: usize,
@@ -143,6 +144,7 @@ impl Atlas {
     }
 
     /// Pointed leaf from `base` along `ang` (radians, screen space, y down).
+    #[allow(clippy::too_many_arguments)]
     pub fn leaf(
         &mut self,
         t: usize,
@@ -477,6 +479,7 @@ impl Atlas {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn twig_rec(
         &mut self,
         rng: &mut SmallRng,
@@ -568,7 +571,15 @@ impl Atlas {
                 30.0 + rng.random::<f32>() * 452.0,
             );
             let c = jit(rng, [0.55, 0.42, 0.18], 0.2);
-            self.leaf(t, p, rng.random::<f32>() * 6.28, 26.0, 18.0, c, 0.8);
+            self.leaf(
+                t,
+                p,
+                rng.random::<f32>() * std::f32::consts::TAU,
+                26.0,
+                18.0,
+                c,
+                0.8,
+            );
         }
         for _ in 0..10 {
             let p = (
@@ -578,7 +589,7 @@ impl Atlas {
             self.leaf(
                 t,
                 p,
-                rng.random::<f32>() * 6.28,
+                rng.random::<f32>() * std::f32::consts::TAU,
                 40.0,
                 18.0,
                 [0.36, 0.24, 0.14],
@@ -835,11 +846,11 @@ impl Atlas {
                 }
             }
             let tile = ns / PER_ROW;
-            for t in 0..16 {
+            for (t, &target_coverage) in target.iter().enumerate() {
                 let (mut lo, mut hi) = (0.5f32, 4.0f32);
                 for _ in 0..12 {
                     let mid = 0.5 * (lo + hi);
-                    if coverage(&next, ns, tile, t, mid) < target[t] {
+                    if coverage(&next, ns, tile, t, mid) < target_coverage {
                         lo = mid;
                     } else {
                         hi = mid;

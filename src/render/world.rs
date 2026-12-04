@@ -149,10 +149,10 @@ pub fn spawn_world(
     let mut tri_full = 0;
     let mut tri_mid = 0;
     for (si, s) in SPECIES.iter().enumerate() {
-        for v in 0..VARIANTS {
+        for (v, dim) in dims[si].iter_mut().enumerate() {
             let full = build_tree(*s, v, Detail::Full);
             let mid = build_tree(*s, v, Detail::Mid);
-            dims[si][v] = (full.half_w, full.height);
+            *dim = (full.half_w, full.height);
             if v == 0 {
                 atlas.raster_impostor(
                     tile::IMPOSTOR_SIDE + si,
