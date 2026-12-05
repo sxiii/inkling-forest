@@ -12,11 +12,14 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +35,8 @@ jobs:
             libwayland-dev \
             libx11-dev \
             libxkbcommon-dev \
-            libxkbcommon-x11-0
+            libxkbcommon-x11-0 \
+            upx-ucl
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -48,12 +52,44 @@ jobs:
       - name: Test
         run: cargo test --all-features
 
-      - name: Release build
-        run: cargo build --release --locked
+      - name: Size-optimized release build
+        run: cargo build --profile dist --locked
+
+      - name: Compress and verify release binary
+        run: |
+          mkdir -p dist
+          install -m 0755 target/dist/inkling-forest dist/inkling-forest-linux-x86_64
+          upx --best --lzma dist/inkling-forest-linux-x86_64
+          upx -t dist/inkling-forest-linux-x86_64
+          ls -lh dist/inkling-forest-linux-x86_64
+          sha256sum dist/inkling-forest-linux-x86_64
+
+      - name: Upload optimized workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inkling-forest-linux-x86_64
+          path: dist/inkling-forest-linux-x86_64
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download optimized workflow artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: inkling-forest-linux-x86_64
+          path: dist
+
+      - name: Mark release binary executable
+        run: chmod 0755 dist/inkling-forest-linux-x86_64
 
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/inkling-forest
+          files: dist/inkling-forest-linux-x86_64
           generate_release_notes: true

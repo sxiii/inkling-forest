@@ -38,6 +38,12 @@ panic = "abort"
 strip = true
 debug = false
 
+# Release asset profile: prioritize a smaller downloadable executable. Local
+# `--release` builds keep opt-level 3 for maximum runtime performance.
+[profile.dist]
+inherits = "release"
+opt-level = "z"
+
 [profile.dev]
 opt-level = 1
 
