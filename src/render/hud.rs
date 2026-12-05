@@ -18,7 +18,7 @@
 //!   0 title   "INKLING-FOREST"                       26px bold  cream   left
 //!   1 "{fps} FPS  |  {RUN|FLY}  |  WIND on/off"     24px reg   light blue left
 //!   2 "POS  {x}, {z}"                                24px reg   light blue right
-//!   3 "ALT  {y}m"                                    24px reg   light blue right
+//!   3 "AGL  {y}m"                                    24px reg   light blue right
 //!   4 "TREES  {n} total  |  {n} streamed near"       24px reg   light blue right
 //!   5 "WASD / arrows move  |  Mouse look  |  ..."     20px reg   dark    left
 //!   6 "V fly  |  T wind  |  Esc release  |  F11 fullscreen" 20px reg dark left
@@ -407,7 +407,7 @@ pub fn update_hud(
             if wind.on { "on" } else { "off" }
         ),
         format!("POS  {:.0}, {:.0}", rig.pos[0], rig.pos[2]),
-        format!("ALT  {:.0}m", rig.pos[1]),
+        format!("AGL  {:.1}m", rig.pos[1] - world.field.height(rig.pos[0], rig.pos[2])),
         format!(
             "TREES  {} total  |  {} streamed near",
             world.total_trees, world.streamed_trees

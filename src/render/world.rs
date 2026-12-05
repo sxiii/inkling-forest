@@ -28,12 +28,12 @@ pub const FULL_END: f32 = 95.0;
 /// Mid-detail trees fade out (and impostors fade in) over MID_END..MID_END+FADE.
 pub const MID_END: f32 = 360.0;
 pub const FADE: f32 = 30.0;
-pub const GROUND_END: f32 = 80.0;
+pub const GROUND_END: f32 = 120.0;
 /// Cells whose centre is within this distance have tree entities spawned.
 pub const STREAM_IN: f32 = MID_END + FADE + 64.0;
 pub const STREAM_OUT: f32 = STREAM_IN + 64.0;
-pub const GROUND_IN: f32 = GROUND_END + 70.0;
-pub const GROUND_OUT: f32 = GROUND_IN + 50.0;
+pub const GROUND_IN: f32 = GROUND_END + 90.0;
+pub const GROUND_OUT: f32 = GROUND_IN + 64.0;
 
 #[derive(Resource)]
 pub struct WorldAssets {
