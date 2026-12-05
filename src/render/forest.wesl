@@ -236,7 +236,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         let density = in.color.a;
         let det = fbm2(wp.xz * 0.055) * 0.5 + fbm2(wp.xz * 0.16) * 0.3 + fbm2(wp.xz * 0.36) * 0.2;
         let fine = vnoise(wp.xz * 1.3) * 0.5 + vnoise(wp.xz * 3.7) * 0.5;
-        let fade = 1.0 - smoothstep(120.0, 700.0, dist);
+        // Keep the terrain's procedural surface detail readable while
+        // traversing the world; fade it only at long range to limit shimmer.
+        let fade = 1.0 - smoothstep(450.0, 1800.0, dist);
         let open = in.color.rgb * (1.0 + fade * (det - 0.44) * 2.5);
         let litter = vec3<f32>(0.16, 0.11, 0.07) * (0.75 + 0.5 * mix(0.5, fine, fade));
         let moss = vec3<f32>(0.10, 0.15, 0.05) * (0.8 + 0.4 * det);

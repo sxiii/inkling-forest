@@ -86,7 +86,13 @@ impl CameraRig {
         let r = self.view_right();
         let f_h = [f[0], 0.0, f[2]];
         let f_hn = len(f_h).max(1e-6);
-        let fwd_dir = [f_h[0] / f_hn, 0.0, f_h[2] / f_hn];
+        // Walking stays level, while flight follows the camera's full look
+        // direction so looking up/down lets W/S move through 3D space.
+        let fwd_dir = if self.fly {
+            f
+        } else {
+            [f_h[0] / f_hn, 0.0, f_h[2] / f_hn]
+        };
 
         let mut wish = [0.0f32; 3];
         if input.forward {
