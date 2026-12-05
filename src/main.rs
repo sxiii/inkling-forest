@@ -14,9 +14,11 @@ use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, Window, WindowPlugin, WindowResolution};
 
+use render::ambient::spawn_ambient;
 use render::camera::{
     CursorGrabbed, SpawnParams, input_and_update, mouse_look, spawn_camera, update_camera,
 };
+use render::wind::{Wind, wind_sway};
 use render::hud::{spawn_hud, update_hud};
 use render::material::{EmbeddedShaderPlugin, ForestMaterial};
 use render::screenshot::{ScreenshotConfig, add_screenshot_systems};
@@ -108,7 +110,7 @@ fn main() {
             None
         } else {
             Some(CursorOptions {
-                grab_mode: CursorGrabMode::Confined,
+                grab_mode: CursorGrabMode::Locked,
                 ..default()
             })
         },
@@ -133,6 +135,9 @@ fn main() {
         height: view.4,
     });
 
+    // Wind state: trees sway when on.
+    app.insert_resource(Wind::default());
+
     // Pointer-grab bookkeeping (non-screenshot mode only).
     if !screenshot_mode {
         app.insert_resource(CursorGrabbed { grabbed: true });
@@ -147,6 +152,10 @@ fn main() {
 
     // Startup: build the world (terrain + trees + proxies), spawn the
     // camera, sun, sky and HUD.
+    if !screenshot_mode {
+        app.add_systems(Startup, spawn_ambient);
+    }
+
     app.add_systems(
         Startup,
         (spawn_world, spawn_camera, spawn_sun, spawn_sky, spawn_hud).chain(),
@@ -157,7 +166,7 @@ fn main() {
         add_screenshot_systems(&mut app);
         app.add_systems(
             Update,
-            (update_visibility, update_camera, update_hud).chain(),
+            (update_visibility, update_camera, wind_sway, update_hud).chain(),
         );
     } else {
         // Interactive: held keys + one-shot keys apply before the camera
@@ -169,6 +178,7 @@ fn main() {
                 input_and_update,
                 update_visibility,
                 update_camera,
+                wind_sway,
                 update_hud,
             )
                 .chain(),

@@ -2,9 +2,10 @@
 //! camera update and Transform write.
 
 use bevy::camera::{
+    visibility::RenderLayers,
     Camera, Camera2d, Camera3d, ClearColorConfig, Exposure, Hdr, PerspectiveProjection, Projection,
 };
-use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::input::mouse::{AccumulatedMouseMotion, MouseButton};
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 use bevy::render::view::{Msaa, Tonemapping};
@@ -12,6 +13,7 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::camera::{CameraRig, InputState};
+use crate::render::wind::Wind;
 use crate::world::terrain_height;
 
 /// Spawn parameters from the CLI (--view / defaults).
@@ -102,14 +104,19 @@ pub fn spawn_camera(
     }
 
     // UI camera for the HUD. Higher order so it draws on top of the 3D scene;
-    // no clear color so the scene shows through.
+    // the main texture is cleared to fully transparent black each frame so
+    // the scene shows through the transparent background of the HUD sprite.
+    // It only sees layer 1, which the HUD sprite is alone on (the 3D camera
+    // keeps layer 0).
+    let ui_layers = RenderLayers::layer(1);
     commands.spawn((
         Camera2d,
         Camera {
             order: 1,
-            clear_color: ClearColorConfig::None,
+            clear_color: ClearColorConfig::Custom(Color::srgba(0.0, 0.0, 0.0, 0.0)),
             ..default()
         },
+        ui_layers.clone(),
         IsDefaultUiCamera,
     ));
 }
@@ -131,7 +138,9 @@ pub fn input_and_update(
     time: Res<Time>,
     mut rig: ResMut<CameraRig>,
     input: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     mut jump: ResMut<JumpRequested>,
+    mut wind: ResMut<Wind>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut grabbed: ResMut<CursorGrabbed>,
     mut window_cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
@@ -155,10 +164,20 @@ pub fn input_and_update(
     if input.just_pressed(KeyCode::KeyV) {
         rig.fly = !rig.fly;
     }
+    if input.just_pressed(KeyCode::KeyT) {
+        wind.toggle();
+    }
     if input.just_pressed(KeyCode::Escape) {
         grabbed.grabbed = false;
         for mut cursor in &mut window_cursor {
             cursor.grab_mode = CursorGrabMode::None;
+        }
+    }
+    // Click to (re)capture the mouse after the cursor was released.
+    if mouse.just_pressed(MouseButton::Left) && !grabbed.grabbed {
+        grabbed.grabbed = true;
+        for mut cursor in &mut window_cursor {
+            cursor.grab_mode = CursorGrabMode::Locked;
         }
     }
     if input.just_pressed(KeyCode::F11) {

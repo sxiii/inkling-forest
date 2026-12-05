@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::render::material::{ForestMaterial, tint_tag};
+use crate::render::wind::SwayTree;
 use crate::world::atlas::{ATLAS, Atlas, MIP_LEVELS, tile};
 use crate::world::bake::{GI_CELLS, bake_irradiance};
 use crate::world::field::Field;
@@ -249,6 +250,7 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
         let tag = MeshTag::new(tint_tag(t.tint));
         // small trees switch to mid detail earlier
         let full_end = FULL_END * (0.5 + 0.5 * t.scale.min(1.0));
+        let sway = SwayTree::from_tree(t.x, t.z, t.yaw, t.scale);
         if !crate::render::quality::flag("INKLING_VRANGE") {
             out.push(
                 commands
@@ -257,6 +259,7 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                         MeshMaterial3d(world.material.clone()),
                         tag,
                         transform,
+                        sway,
                     ))
                     .id(),
             );
@@ -269,6 +272,7 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                     MeshMaterial3d(world.material.clone()),
                     tag.clone(),
                     transform,
+                    sway.clone(),
                     VisibilityRange {
                         start_margin: 0.0..0.0,
                         end_margin: full_end..full_end + FADE * 0.7,
@@ -284,6 +288,7 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                     MeshMaterial3d(world.material.clone()),
                     tag,
                     transform,
+                    sway,
                     VisibilityRange {
                         start_margin: full_end..full_end + FADE * 0.7,
                         end_margin: MID_END..MID_END + FADE,

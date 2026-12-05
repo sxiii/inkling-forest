@@ -198,12 +198,16 @@ fn crossed(
     }
 }
 
-fn rock(m: &mut MeshOut, rng: &mut SmallRng, c: V3, r: f32) {
-    let rings = 5;
-    let segs = 8;
+fn rock(m: &mut MeshOut, rng: &mut SmallRng, c: V3, r: f32, variant: u32) {
+    // variant 0: boulder  1: flat slab  2: mossy boulder  3: dark shale
+    let (rings, segs, squash, tint, widen) = match variant {
+        1 => (4usize, 6usize, 0.20 + 0.12 * rng.random::<f32>(), [0.52, 0.49, 0.44], 1.35f32),
+        2 => (5usize, 8usize, 0.45 + 0.28 * rng.random::<f32>(), [0.40, 0.50, 0.33], 1.00f32),
+        3 => (5usize, 8usize, 0.45 + 0.28 * rng.random::<f32>(), [0.33, 0.33, 0.37], 1.00f32),
+        _ => (5usize, 8usize, 0.45 + 0.30 * rng.random::<f32>(), [0.46, 0.45, 0.43], 1.00f32),
+    };
     let base = m.positions.len() as u32;
     let seed = (rng.random::<f32>() * 1000.0) as u32;
-    let squash = 0.45 + 0.3 * rng.random::<f32>();
     for i in 0..=rings {
         let th = i as f32 / rings as f32 * std::f32::consts::PI;
         for k in 0..=segs {
@@ -212,18 +216,18 @@ fn rock(m: &mut MeshOut, rng: &mut SmallRng, c: V3, r: f32) {
             let bump = 0.75
                 + 0.5 * value_noise(d[0] * 2.3 + d[1] * 1.7 + 7.0, d[2] * 2.3 - d[1] * 1.1, seed);
             let p = [
-                c[0] + d[0] * r * bump,
+                c[0] + d[0] * r * bump * widen,
                 c[1] + d[1] * r * squash * bump,
-                c[2] + d[2] * r * bump,
+                c[2] + d[2] * r * bump * widen,
             ];
             let shade = 0.85 + 0.3 * rng.random::<f32>();
             m.vertex(
                 p,
                 d,
                 [
-                    0.46 * shade,
-                    0.45 * shade,
-                    0.43 * shade,
+                    tint[0] * shade,
+                    tint[1] * shade,
+                    tint[2] * shade,
                     0.55 + 0.45 * (d[1] * 0.5 + 0.5),
                 ],
                 [k as f32 / segs as f32, i as f32 / rings as f32],
@@ -278,17 +282,31 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             }
             let s = 0.6 + 0.6 * rng.random::<f32>();
             let tint = 0.85 + 0.3 * rng.random::<f32>();
-            crossed(
-                &mut m,
-                p,
-                rng.random::<f32>() * std::f32::consts::TAU,
-                0.9 * s,
-                0.75 * s,
-                3,
-                grass,
-                [tint, tint, tint * 0.9, 0.75],
-                n,
-            );
+            let yaw = rng.random::<f32>() * std::f32::consts::TAU;
+            // Three distinguishable grass types, not just one shape:
+            //   0.0-0.55  meadow tuft (dense, 3 blades)
+            //   0.55-0.80 tall reed  (thin, high, 2 blades, grey-green)
+            //   0.80-1.00 spiky tussock (wide, short, 4 blades, warm yellow-green)
+            let pick = rng.random::<f32>();
+            if pick < 0.55 {
+                crossed(
+                    &mut m, p, yaw,
+                    0.9 * s, 0.75 * s, 3, grass,
+                    [tint, tint, tint * 0.9, 0.75], n,
+                );
+            } else if pick < 0.80 {
+                crossed(
+                    &mut m, p, yaw,
+                    0.42 * s, 1.45 * s, 2, grass,
+                    [tint * 0.92, tint * 1.06, tint * 0.74, 0.78], n,
+                );
+            } else {
+                crossed(
+                    &mut m, p, yaw,
+                    1.18 * s, 0.52 * s, 4, grass,
+                    [tint * 1.12, tint * 1.10, tint * 0.62, 0.75], n,
+                );
+            }
         }
     }
     let n_fern = (380.0 * canopy) as usize;
@@ -365,7 +383,20 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
     for _ in 0..(3.0 + 6.0 * rng.random::<f32>()) as usize {
         if let Some((p, _, _)) = place(&mut rng) {
             let r = 0.25 + 1.1 * rng.random::<f32>().powi(2);
-            rock(&mut m, &mut rng, add(p, [0.0, -r * 0.15, 0.0]), r);
+            let variant = (rng.random::<f32>() * 4.0) as u32;
+            let base = add(p, [0.0, -r * 0.15, 0.0]);
+            if variant == 3 {
+                // boulder pile: a big boulder with a smaller one beside it
+                rock(&mut m, &mut rng, base, r, 0);
+                rock(
+                    &mut m, &mut rng,
+                    [base[0] + r * 0.45, base[1] + r * 0.55, base[2] + r * 0.35],
+                    r * 0.55,
+                    2,
+                );
+            } else {
+                rock(&mut m, &mut rng, base, r, variant);
+            }
         }
     }
     // fallen logs and stumps in stands

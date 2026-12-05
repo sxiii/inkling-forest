@@ -8,7 +8,7 @@ repository = "https://github.com/example/inkling-forest"
 default-run = "inkling-forest"
 
 [dependencies]
-bevy = { version = "0.20", default-features = true }
+bevy = { version = "0.20", default-features = true, features = ["wav"] }
 fontdue = "0.9"
 rand = "0.10"
 bytemuck = { version = "1.5", features = ["derive"] }

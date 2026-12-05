@@ -16,14 +16,15 @@
 //!
 //! Lines (same layout as the previous build):
 //!   0 title   "INKLING-FOREST"                       26px bold  cream   left
-//!   1 "{fps} FPS  |  {RUN|FLY}"                      24px reg   blue    left
-//!   2 "POS  {x}, {z}"                                24px reg   blue    right
-//!   3 "ALT  {y}m"                                    24px reg   blue    right
-//!   4 "LOD  {n} near / {n} mid / {n} far"             24px reg   blue    right
-//!   5 "WASD / arrows move  |  ..."                    20px reg   dark    left
-//!   6 "V toggles fly  |  Esc releases cursor  |  F11 fullscreen" 20px reg dark left
+//!   1 "{fps} FPS  |  {RUN|FLY}  |  WIND on/off"     24px reg   light blue left
+//!   2 "POS  {x}, {z}"                                24px reg   light blue right
+//!   3 "ALT  {y}m"                                    24px reg   light blue right
+//!   4 "TREES  {n} total  |  {n} streamed near"       24px reg   light blue right
+//!   5 "WASD / arrows move  |  Mouse look  |  ..."     20px reg   dark    left
+//!   6 "V fly  |  T wind  |  Esc release  |  F11 fullscreen" 20px reg dark left
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
 use bevy::image::Image;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -31,6 +32,7 @@ use bevy::window::PrimaryWindow;
 use std::time::Instant;
 
 use crate::camera::CameraRig;
+use crate::render::wind::Wind;
 use crate::render::world::WorldAssets;
 
 const HUD_UPDATE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(120);
@@ -87,57 +89,59 @@ enum Align {
     Right,
 }
 
-/// Builds the layout spec for line `idx` given the viewport height.
-fn line_spec(idx: usize, viewport_h: f32) -> HudLineSpec {
+/// Builds the layout spec for line `idx` given the viewport height and the
+/// window scale factor (physical = logical * scale).
+fn line_spec(idx: usize, viewport_h: f32, scale: f32) -> HudLineSpec {
+    let m = MARGIN * scale;
     match idx {
         0 => HudLineSpec {
-            size: 26.0,
+            size: 26.0 * scale,
             bold: true,
             align: Align::Left,
             color: [1.0, 0.95, 0.75],
-            y: MARGIN,
+            y: m,
         },
         1 => HudLineSpec {
-            size: 24.0,
+            size: 24.0 * scale,
             bold: false,
             align: Align::Left,
             color: [0.85, 0.9, 0.95],
-            y: MARGIN + 38.0,
+            y: m + 38.0 * scale,
         },
         2 => HudLineSpec {
-            size: 24.0,
+            size: 24.0 * scale,
             bold: false,
             align: Align::Right,
             color: [0.85, 0.9, 0.95],
-            y: MARGIN,
+            y: m,
         },
         3 => HudLineSpec {
-            size: 24.0,
+            size: 24.0 * scale,
             bold: false,
             align: Align::Right,
             color: [0.85, 0.9, 0.95],
-            y: MARGIN + 32.0,
+            y: m + 32.0 * scale,
         },
         4 => HudLineSpec {
-            size: 24.0,
+            size: 24.0 * scale,
             bold: false,
             align: Align::Right,
             color: [0.85, 0.9, 0.95],
-            y: MARGIN + 64.0,
+            y: m + 64.0 * scale,
         },
         5 => HudLineSpec {
-            size: 20.0,
+            size: 20.0 * scale,
             bold: false,
             align: Align::Left,
             color: [0.22, 0.24, 0.28],
-            y: viewport_h - 62.0,
+            y: viewport_h - 62.0 * scale,
         },
         _ => HudLineSpec {
-            size: 20.0,
+            size: 20.0 * scale,
             bold: false,
             align: Align::Left,
             color: [0.22, 0.24, 0.28],
-            y: viewport_h - 40.0,
+            y: viewport_h - 40.0 * scale,
         },
     }
 }
@@ -170,6 +174,7 @@ fn draw_line(
     fonts: &HudFonts,
     line: &HudLineSpec,
     text: &str,
+    scale: f32,
 ) {
     let font = if line.bold {
         &fonts.bold
@@ -195,9 +200,10 @@ fn draw_line(
     }
 
     let baseline = line.y + metrics.ascent;
+    let margin = MARGIN * scale;
     let start_x = match line.align {
-        Align::Left => MARGIN,
-        Align::Right => viewport_w as f32 - MARGIN - line_w,
+        Align::Left => margin,
+        Align::Right => viewport_w as f32 - margin - line_w,
     };
 
     let mut cursor_x = start_x;
@@ -214,30 +220,7 @@ fn draw_line(
             let canvas_w = viewport_w as i32;
             let canvas_h = viewport_h as i32;
 
-            // Shadow pass (offset down-right, dark, translucent).
-            let shadow_x = glyph_left_i + 2;
-            let shadow_y = glyph_top_i + 2;
-            for row in 0..glyph_h {
-                for col in 0..glyph_w {
-                    let px = (row * glyph_w + col) as usize;
-                    if px >= img.len() {
-                        continue;
-                    }
-                    let alpha = img[px] as f32 / 255.0 * 0.40;
-                    if alpha <= 0.0 {
-                        continue;
-                    }
-                    let cx = shadow_x + col;
-                    let cy = shadow_y + row;
-                    if cx < 0 || cy < 0 || cx >= canvas_w || cy >= canvas_h {
-                        continue;
-                    }
-                    let idx = ((cy * canvas_w + cx) as usize) * 4;
-                    blend_pixel(canvas, idx, [0.10, 0.10, 0.12], alpha);
-                }
-            }
-
-            // Main pass.
+            // Main pass (no drop shadow — it doubled the text under itself).
             let color = line.color;
             for row in 0..glyph_h {
                 for col in 0..glyph_w {
@@ -270,11 +253,12 @@ fn render_canvas(
     texts: &[String; LINE_COUNT],
     viewport_w: u32,
     viewport_h: u32,
+    scale: f32,
 ) -> Vec<u8> {
     let mut canvas = vec![0u8; (viewport_w * viewport_h * 4) as usize];
     for (idx, text) in texts.iter().enumerate() {
-        let spec = line_spec(idx, viewport_h as f32);
-        draw_line(&mut canvas, viewport_w, viewport_h, fonts, &spec, text);
+        let spec = line_spec(idx, viewport_h as f32, scale);
+        draw_line(&mut canvas, viewport_w, viewport_h, fonts, &spec, text, scale);
     }
     canvas
 }
@@ -285,8 +269,9 @@ fn build_canvas_image(
     texts: &[String; LINE_COUNT],
     viewport_w: u32,
     viewport_h: u32,
+    scale: f32,
 ) -> Image {
-    let data = render_canvas(fonts, texts, viewport_w, viewport_h);
+    let data = render_canvas(fonts, texts, viewport_w, viewport_h, scale);
     Image::new(
         Extent3d {
             width: viewport_w,
@@ -309,6 +294,8 @@ pub struct Hud {
     /// The persistent canvas [`Image`] handle (mutated in place on refresh).
     pub image_handle: Handle<Image>,
     pub last_viewport: Option<(u32, u32)>,
+    /// Current window scale factor (physical = logical * scale).
+    pub scale: f32,
     pub last_update: Instant,
     pub frames: u32,
     pub fps_timer: Instant,
@@ -324,19 +311,38 @@ pub fn spawn_hud(
 ) {
     let fonts = HudFonts::load();
 
-    let (viewport_w, viewport_h) = windows
+    let (viewport_w, viewport_h, scale, logical_w, logical_h) = windows
         .iter()
         .next()
-        .map(|w| (w.resolution.width() as u32, w.resolution.height() as u32))
-        .unwrap_or((1280, 800));
+        .map(|w| {
+            (
+                w.physical_width(),
+                w.physical_height(),
+                w.scale_factor(),
+                w.resolution.width(),
+                w.resolution.height(),
+            )
+        })
+        .unwrap_or((1280, 800, 1.0, 1280.0, 800.0));
 
     let texts: [String; LINE_COUNT] = std::array::from_fn(|_| String::new());
-    let handle = images.add(build_canvas_image(&fonts, &texts, viewport_w, viewport_h));
+    let handle = images.add(build_canvas_image(
+        &fonts, &texts, viewport_w, viewport_h, scale,
+    ));
 
+    // The sprite is drawn in logical 2D units (1 unit = 1 logical px); the
+    // canvas is physical, so we scale the texture to exactly the logical
+    // viewport to avoid a double-size/doubled drawing.
     let sprite = commands
         .spawn((
-            Sprite::from_image(handle.clone()),
-            Transform::from_xyz(0.0, 0.0, 0.0),
+            Sprite {
+                image: handle.clone(),
+                custom_size: Some(Vec2::new(logical_w, logical_h)),
+                ..Default::default()
+            },
+            // Only the UI camera sees this layer; the 3D camera keeps layer 0.
+            RenderLayers::layer(1),
+            Transform::default(),
         ))
         .id();
 
@@ -344,6 +350,7 @@ pub fn spawn_hud(
         fonts,
         sprite,
         image_handle: handle,
+        scale,
         last_viewport: None,
         last_update: Instant::now() - HUD_UPDATE_INTERVAL, // force first refresh
         frames: 0,
@@ -360,6 +367,7 @@ pub fn update_hud(
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<&mut Sprite>,
     rig: Res<CameraRig>,
+    wind: Res<Wind>,
     world: Res<WorldAssets>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -372,14 +380,13 @@ pub fn update_hud(
         hud.fps_timer = Instant::now();
     }
 
-    // Viewport size (logical px).
-    let (viewport_w, viewport_h) = windows
+    // Viewport size (physical px) + window scale factor.
+    let (viewport_w, viewport_h, scale) = windows
         .iter()
         .next()
-        .map(|w| (w.resolution.width(), w.resolution.height()))
-        .unwrap_or((1280.0, 800.0));
-    let viewport_w = viewport_w as u32;
-    let viewport_h = viewport_h as u32;
+        .map(|w| (w.physical_width(), w.physical_height(), w.scale_factor()))
+        .unwrap_or((1280, 800, 1.0));
+    hud.scale = scale;
 
     let viewport_changed = hud.last_viewport != Some((viewport_w, viewport_h));
     let stale = hud.last_update.elapsed() >= HUD_UPDATE_INTERVAL || viewport_changed;
@@ -393,7 +400,12 @@ pub fn update_hud(
 
     let texts = [
         "INKLING-FOREST".to_string(),
-        format!("{:.0} FPS  |  {}", fps, mode),
+        format!(
+            "{:.0} FPS  |  {}  |  WIND {}",
+            fps,
+            mode,
+            if wind.on { "on" } else { "off" }
+        ),
         format!("POS  {:.0}, {:.0}", rig.pos[0], rig.pos[2]),
         format!("ALT  {:.0}m", rig.pos[1]),
         format!(
@@ -401,33 +413,43 @@ pub fn update_hud(
             world.total_trees, world.streamed_trees
         ),
         "WASD / arrows move  |  Mouse look  |  Shift sprint  |  Space jump".to_string(),
-        "V toggles fly  |  Esc releases cursor  |  F11 fullscreen".to_string(),
+        "V fly  |  T wind  |  Esc release  |  F11 fullscreen".to_string(),
     ];
 
     if !viewport_changed && texts == hud.last_texts {
         return;
     }
-
     hud.last_texts = texts.clone();
     hud.last_viewport = Some((viewport_w, viewport_h));
 
     if viewport_changed {
-        // The extent is baked into the texture descriptor, so a resize needs a
-        // fresh image. Swap the sprite's handle (marks Changed<Sprite> so the
-        // sprite material re-attaches), then drop the old image.
-        let new_image = build_canvas_image(&hud.fonts, &texts, viewport_w, viewport_h);
+        // Extent is baked into the descriptor — recreate the image and rewire.
+        let logical_w = windows
+            .iter()
+            .next()
+            .map(|w| w.resolution.width())
+            .unwrap_or(1280.0);
+        let logical_h = windows
+            .iter()
+            .next()
+            .map(|w| w.resolution.height())
+            .unwrap_or(800.0);
+        let new_image = build_canvas_image(&hud.fonts, &texts, viewport_w, viewport_h, scale);
         let new_handle = images.add(new_image);
         if let Ok(mut sprite) = sprites.get_mut(hud.sprite) {
+            sprite.custom_size = Some(Vec2::new(logical_w, logical_h));
             let old = std::mem::replace(&mut sprite.image, new_handle.clone());
             hud.image_handle = new_handle;
-            // Drop after the sprite no longer references the old handle.
-            images.remove(&old);
+            images.remove(old.id());
         }
-    } else if let Some(mut image) = images.get_mut(&hud.image_handle) {
-        // Same size: mutate the existing canvas in place. `DerefMut` marks the
-        // asset modified, which re-extracts and re-uploads the texture.
-        image.data = Some(render_canvas(&hud.fonts, &texts, viewport_w, viewport_h));
+    } else {
+        // In-place mutation: same extent, so just replace the pixel data.
+        // The guard marks the asset Modified on drop and the render world
+        // re-uploads the texture.
+        let data = render_canvas(&hud.fonts, &texts, viewport_w, viewport_h, scale);
+        if let Some(mut image) = images.get_mut(&hud.image_handle) {
+            image.data = Some(data);
+        }
     }
-
-    hud.last_texts = texts;
 }
+
