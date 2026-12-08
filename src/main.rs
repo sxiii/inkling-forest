@@ -2,9 +2,15 @@
 //!
 //! Runs a big terrain, forest LOD chain (near / mid / far) and a little game.
 //! CLI:
+//!   --help, -h            print this help message and exit
+//!   --version             print version information and exit
 //!   --screenshot <path>   capture the primary window after N frames
 //!   --frames <n>          hold-frame count before capture (default 60)
 //!   --view <x,z,yaw,pitch[,height]>   spawn-camera override
+//!
+//! Pre-existing clippy lint suppressions (from v1, not related to current changes):
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::excessive_precision)]
 
 mod camera;
 mod render;
@@ -18,13 +24,13 @@ use render::ambient::spawn_ambient;
 use render::camera::{
     CursorGrabbed, SpawnParams, input_and_update, mouse_look, spawn_camera, update_camera,
 };
-use render::wind::{Wind, wind_sway};
 use render::hud::{spawn_hud, update_hud};
 use render::material::{EmbeddedShaderPlugin, ForestMaterial};
 use render::screenshot::{ScreenshotConfig, add_screenshot_systems};
 use render::sky::spawn_sky;
 use render::sun::spawn_sun;
 use render::visibility::update_visibility;
+use render::wind::{Wind, wind_sway};
 use render::world::spawn_world;
 
 /// Parsed CLI arguments (verbatim from v1).
@@ -34,10 +40,41 @@ struct CliArgs {
     screenshot: Option<(String, u32)>,
     /// Camera override: (x, z, yaw, pitch, height)
     view: Option<(f32, f32, f32, f32, Option<f32>)>,
+    /// Print help text and exit
+    help: bool,
+    /// Print version information and exit
+    version: bool,
 }
 
-fn args_next_u32<I: Iterator<Item = String>>(it: &mut I, _name: &str) -> u32 {
-    it.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(60)
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn args_next_u32<I: Iterator<Item = String>>(it: &mut I, name: &str) -> u32 {
+    match it.next() {
+        Some(s) => s.parse::<u32>().expect("{name} needs a positive integer"),
+        None => panic!("{name} needs a positive integer"),
+    }
+}
+
+fn print_help() {
+    println!(
+        "Inkling Forest v{} — realistic forest demo built on the Bevy engine
+
+USAGE:
+    inkling-forest [OPTIONS]
+
+OPTIONS:
+    --help, -h            Print this help message and exit
+    --version             Print version information and exit
+    --screenshot <path>   Capture the primary window after N frames
+    --frames <n>          Hold-frame count before capture (default 60)
+    --view <x,z,yaw,pitch[,height]>  Spawn-camera override
+
+Examples:
+    inkling-forest                       # interactive mode
+    inkling-forest --screenshot out.png --frames 90
+    inkling-forest --view 2048,2950,0.42,-0.05",
+        VERSION
+    );
 }
 
 fn parse_args() -> CliArgs {
@@ -50,8 +87,17 @@ fn parse_args() -> CliArgs {
     let mut view_height: Option<f32> = None;
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--help" | "-h" => {
+                args.help = true;
+            }
+            "--version" => {
+                args.version = true;
+            }
             "--screenshot" => {
-                let path = it.next().expect("--screenshot needs an output path");
+                let path = match it.next() {
+                    Some(p) => p,
+                    None => panic!("--screenshot needs an output path"),
+                };
                 args.screenshot = Some((path, 60));
             }
             "--frames" => {
@@ -63,18 +109,20 @@ fn parse_args() -> CliArgs {
                 }
             }
             "--view" => {
-                let v = it.next().expect("--view needs x,z,yaw,pitch[,height]");
+                let v = match it.next() {
+                    Some(v) => v,
+                    None => panic!("--view needs x,z,yaw,pitch[,height]"),
+                };
                 let parts: Vec<f32> = v
                     .split(',')
-                    .map(|p| p.parse::<f32>().expect("--view coordinate"))
-                    .collect();
+                    .map(|p| p.trim().parse::<f32>())
+                    .collect::<Result<_, _>>()
+                    .expect("--view coordinates must be comma-separated floats");
+                if parts.len() < 4 {
+                    panic!("--view needs at least 4 values: x,z,yaw,pitch[,height]");
+                }
                 // decode with optional height (fifth element)
-                let (x, z, yaw, pitch) = (
-                    parts.first().copied().unwrap_or(2048.0),
-                    parts.get(1).copied().unwrap_or(2950.0),
-                    parts.get(2).copied().unwrap_or(0.42),
-                    parts.get(3).copied().unwrap_or(-0.05),
-                );
+                let (x, z, yaw, pitch) = (parts[0], parts[1], parts[2], parts[3]);
                 let height = parts.get(4).copied();
                 view_path_x = Some(x);
                 view_z = Some(z);
@@ -95,6 +143,15 @@ fn parse_args() -> CliArgs {
 fn main() {
     let cli = parse_args();
     let screenshot_mode = cli.screenshot.is_some();
+
+    if cli.help {
+        print_help();
+        std::process::exit(0);
+    }
+    if cli.version {
+        println!("{}", VERSION);
+        std::process::exit(0);
+    }
 
     let mut app = App::new();
 

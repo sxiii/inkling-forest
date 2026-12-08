@@ -258,7 +258,15 @@ fn render_canvas(
     let mut canvas = vec![0u8; (viewport_w * viewport_h * 4) as usize];
     for (idx, text) in texts.iter().enumerate() {
         let spec = line_spec(idx, viewport_h as f32, scale);
-        draw_line(&mut canvas, viewport_w, viewport_h, fonts, &spec, text, scale);
+        draw_line(
+            &mut canvas,
+            viewport_w,
+            viewport_h,
+            fonts,
+            &spec,
+            text,
+            scale,
+        );
     }
     canvas
 }
@@ -407,7 +415,10 @@ pub fn update_hud(
             if wind.on { "on" } else { "off" }
         ),
         format!("POS  {:.0}, {:.0}", rig.pos[0], rig.pos[2]),
-        format!("AGL  {:.1}m", rig.pos[1] - world.field.height(rig.pos[0], rig.pos[2])),
+        format!(
+            "AGL  {:.1}m",
+            rig.pos[1] - world.field.height(rig.pos[0], rig.pos[2])
+        ),
         format!(
             "TREES  {} total  |  {} streamed near",
             world.total_trees, world.streamed_trees
@@ -452,4 +463,3 @@ pub fn update_hud(
         }
     }
 }
-

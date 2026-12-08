@@ -201,10 +201,34 @@ fn crossed(
 fn rock(m: &mut MeshOut, rng: &mut SmallRng, c: V3, r: f32, variant: u32) {
     // variant 0: boulder  1: flat slab  2: mossy boulder  3: dark shale
     let (rings, segs, squash, tint, widen) = match variant {
-        1 => (4usize, 6usize, 0.20 + 0.12 * rng.random::<f32>(), [0.52, 0.49, 0.44], 1.35f32),
-        2 => (5usize, 8usize, 0.45 + 0.28 * rng.random::<f32>(), [0.40, 0.50, 0.33], 1.00f32),
-        3 => (5usize, 8usize, 0.45 + 0.28 * rng.random::<f32>(), [0.33, 0.33, 0.37], 1.00f32),
-        _ => (5usize, 8usize, 0.45 + 0.30 * rng.random::<f32>(), [0.46, 0.45, 0.43], 1.00f32),
+        1 => (
+            4usize,
+            6usize,
+            0.20 + 0.12 * rng.random::<f32>(),
+            [0.52, 0.49, 0.44],
+            1.35f32,
+        ),
+        2 => (
+            5usize,
+            8usize,
+            0.45 + 0.28 * rng.random::<f32>(),
+            [0.40, 0.50, 0.33],
+            1.00f32,
+        ),
+        3 => (
+            5usize,
+            8usize,
+            0.45 + 0.28 * rng.random::<f32>(),
+            [0.33, 0.33, 0.37],
+            1.00f32,
+        ),
+        _ => (
+            5usize,
+            8usize,
+            0.45 + 0.30 * rng.random::<f32>(),
+            [0.46, 0.45, 0.43],
+            1.00f32,
+        ),
     };
     let base = m.positions.len() as u32;
     let seed = (rng.random::<f32>() * 1000.0) as u32;
@@ -290,21 +314,39 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
             let pick = rng.random::<f32>();
             if pick < 0.55 {
                 crossed(
-                    &mut m, p, yaw,
-                    0.9 * s, 0.75 * s, 3, grass,
-                    [tint, tint, tint * 0.9, 0.75], n,
+                    &mut m,
+                    p,
+                    yaw,
+                    0.9 * s,
+                    0.75 * s,
+                    3,
+                    grass,
+                    [tint, tint, tint * 0.9, 0.75],
+                    n,
                 );
             } else if pick < 0.80 {
                 crossed(
-                    &mut m, p, yaw,
-                    0.42 * s, 1.45 * s, 2, grass,
-                    [tint * 0.92, tint * 1.06, tint * 0.74, 0.78], n,
+                    &mut m,
+                    p,
+                    yaw,
+                    0.42 * s,
+                    1.45 * s,
+                    2,
+                    grass,
+                    [tint * 0.92, tint * 1.06, tint * 0.74, 0.78],
+                    n,
                 );
             } else {
                 crossed(
-                    &mut m, p, yaw,
-                    1.18 * s, 0.52 * s, 4, grass,
-                    [tint * 1.12, tint * 1.10, tint * 0.62, 0.75], n,
+                    &mut m,
+                    p,
+                    yaw,
+                    1.18 * s,
+                    0.52 * s,
+                    4,
+                    grass,
+                    [tint * 1.12, tint * 1.10, tint * 0.62, 0.75],
+                    n,
                 );
             }
         }
@@ -389,7 +431,8 @@ pub fn build_groundcover_cell(field: &Field, cell: usize, trees: &[TreeInstance]
                 // boulder pile: a big boulder with a smaller one beside it
                 rock(&mut m, &mut rng, base, r, 0);
                 rock(
-                    &mut m, &mut rng,
+                    &mut m,
+                    &mut rng,
                     [base[0] + r * 0.45, base[1] + r * 0.55, base[2] + r * 0.35],
                     r * 0.55,
                     2,
