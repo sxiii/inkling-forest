@@ -21,7 +21,7 @@
 //!   3 "AGL  {y}m"                                    24px reg   light blue right
 //!   4 "TREES  {n} total  |  {n} streamed near"       24px reg   light blue right
 //!   5 "WASD / arrows move  |  Mouse look  |  ..."     20px reg   dark    left
-//!   6 "V fly  |  T wind  |  Esc release  |  F11 fullscreen" 20px reg dark left
+//!   6 "V fly  |  F route  |  1-3 music  |  T wind  |  ..." 20px reg dark left
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -424,7 +424,7 @@ pub fn update_hud(
             world.total_trees, world.streamed_trees
         ),
         "WASD / arrows move  |  Mouse look  |  Shift sprint  |  Space jump".to_string(),
-        "V fly  |  T wind  |  Esc release  |  F11 fullscreen".to_string(),
+        "V fly  |  F route  |  1-3 music  |  T wind  |  Esc release  |  F11 fullscreen".to_string(),
     ];
 
     if !viewport_changed && texts == hud.last_texts {

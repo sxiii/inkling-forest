@@ -29,6 +29,7 @@ use bevy::shader::ShaderRef;
 ///   binding 7  irradiance_sampler sampler (auto-generated from the image)
 ///   binding 8/9 atlas texture + sampler
 ///   binding 10 lod             vec4
+///   binding 11 water_time      vec4
 #[derive(AsBindGroup, Asset, TypePath, Clone, Debug)]
 pub struct ForestMaterial {
     /// Daylight direction (xyz = TO sun, raw; the shader normalizes) + intensity in w.
@@ -60,6 +61,9 @@ pub struct ForestMaterial {
     /// x/y impostor fade-in, z/w ground-cover fade-out distances (metres).
     #[uniform(10)]
     pub lod: Vec4,
+    /// x = elapsed time for animated water shading.
+    #[uniform(11)]
+    pub water_time: Vec4,
 }
 
 impl ForestMaterial {
@@ -77,6 +81,7 @@ impl ForestMaterial {
             irradiance_image,
             atlas,
             lod,
+            water_time: Vec4::ZERO,
         }
     }
 }
@@ -95,7 +100,9 @@ impl Material for ForestMaterial {
     }
 
     fn alpha_mode(&self) -> AlphaMode {
-        if crate::render::quality::flag("INKLING_MASK") {
+        if self.water_time.y > 0.5 {
+            AlphaMode::Blend
+        } else if crate::render::quality::flag("INKLING_MASK") {
             AlphaMode::Mask(0.5)
         } else {
             AlphaMode::Opaque

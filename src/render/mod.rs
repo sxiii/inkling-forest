@@ -3,6 +3,8 @@
 
 pub mod ambient;
 pub mod camera;
+pub mod features;
+pub mod flythrough;
 pub mod hud;
 pub mod material;
 pub mod quality;

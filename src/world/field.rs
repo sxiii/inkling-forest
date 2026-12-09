@@ -29,6 +29,7 @@ impl Field {
                 density[j * dn + i] = forest_density(i as f32 * ds, j as f32 * ds);
             }
         }
+
         Field { heights, density }
     }
 
@@ -47,10 +48,26 @@ impl Field {
         (a + (b - a) * tx) * (1.0 - tz) + (c + (d - c) * tx) * tz
     }
 
-    /// Height of the rendered terrain surface (matches the mesh triangulation
-    /// closely; bilinear inside each 4 m quad).
+    /// Height of the rendered terrain surface, interpolated across the same
+    /// diagonal split used by the terrain mesh.
     pub fn height(&self, x: f32, z: f32) -> f32 {
-        Self::bilerp(&self.heights, HF_SEGS, HF_SPACING, x, z)
+        let fx = (x / HF_SPACING).clamp(0.0, HF_SEGS as f32 - 1e-3);
+        let fz = (z / HF_SPACING).clamp(0.0, HF_SEGS as f32 - 1e-3);
+        let i = fx as usize;
+        let j = fz as usize;
+        let tx = fx - i as f32;
+        let tz = fz - j as f32;
+        let n = HF_SEGS + 1;
+        let a = self.heights[j * n + i];
+        let b = self.heights[j * n + i + 1];
+        let c = self.heights[(j + 1) * n + i];
+        let d = self.heights[(j + 1) * n + i + 1];
+
+        if tx + tz <= 1.0 {
+            a * (1.0 - tx - tz) + b * tx + c * tz
+        } else {
+            b * (1.0 - tz) + c * (1.0 - tx) + d * (tx + tz - 1.0)
+        }
     }
 
     pub fn density(&self, x: f32, z: f32) -> f32 {
@@ -76,5 +93,23 @@ impl Field {
         let hz = (self.height(x, z + d) - self.height(x, z - d)) / (2.0 * d);
         let l = (hx * hx + 1.0 + hz * hz).sqrt();
         [-hx / l, 1.0 / l, -hz / l]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terrain_height_samples_follow_the_mesh_triangle_diagonal() {
+        let field = Field::build();
+        let x = HF_SPACING * 10.5;
+        let z = HF_SPACING * 20.25;
+        let n = HF_SEGS + 1;
+        let a = field.heights[20 * n + 10];
+        let b = field.heights[20 * n + 11];
+        let c = field.heights[21 * n + 10];
+        let expected = a * 0.25 + b * 0.5 + c * 0.25;
+        assert!((field.height(x, z) - expected).abs() < 1e-5);
     }
 }
