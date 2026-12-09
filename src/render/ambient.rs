@@ -14,8 +14,11 @@ use rand::rngs::SmallRng;
 use rand::{RngExt, SeedableRng};
 use std::sync::Arc;
 
+use crate::world::heightmap::{LAKE, VOLCANO_CENTER, waterfall_location};
+
 const SAMPLE_RATE: u32 = 32000;
 const DURATION_S: f32 = 18.0;
+const FEATURE_SOUND_DURATION_S: f32 = 8.0;
 /// Dead silence around the loop seam (one short fade at the head, one at the tail).
 const SEAM_FADE_S: f32 = 0.5;
 
@@ -156,7 +159,12 @@ fn generate_music(track: usize) -> Vec<(f32, f32)> {
     let mut samples = Vec::with_capacity(n);
     for i in 0..n {
         let t = i as f32 / SAMPLE_RATE as f32;
-        let beat = t * (if track == 0 { 92.0 } else { 76.0 }) / 60.0;
+        let bpm = match track {
+            0 => 92.0,
+            1 => 84.0,
+            _ => 68.0,
+        };
+        let beat = t * bpm / 60.0;
         let bar = beat as usize / 4;
         let step = (beat * 2.0) as usize % 8;
         let root = roots[bar % roots.len()];
@@ -173,20 +181,42 @@ fn generate_music(track: usize) -> Vec<(f32, f32)> {
                 sample = (pluck * envelope + bass) * 0.12;
             }
             1 => {
-                let chord = [root, root * 1.25, root * 1.5, root * 2.0];
-                let swell = 0.72 + 0.28 * (t * 0.09 * std::f32::consts::TAU).sin();
-                for (voice, frequency) in chord.into_iter().enumerate() {
-                    let detune = 1.0 + voice as f32 * 0.0015;
-                    sample += (t * frequency * detune * std::f32::consts::TAU).sin() * swell;
-                }
-                sample *= 0.055;
+                let melody = [1.0, 1.5, 2.0, 2.67, 2.0, 1.78, 1.5, 1.0];
+                let note = root * melody[(step + bar * 3) % melody.len()] * 2.0;
+                let phase = t * note * std::f32::consts::TAU;
+                let attack = (beat.fract() / 0.018).clamp(0.0, 1.0);
+                let release = (1.0 - beat.fract()).clamp(0.0, 1.0);
+                let envelope = attack.min((release / 0.54).clamp(0.0, 1.0));
+                let bell = (phase + 2.1 * (phase * 2.0).sin()).sin() + 0.22 * (phase * 3.01).sin();
+                let bass_phase = t * root * 0.5 * std::f32::consts::TAU;
+                let bass = bass_phase.sin() + 0.18 * (bass_phase * 2.0).sin();
+                let syncopation = if step == 3 || step == 7 { 0.72 } else { 1.0 };
+                sample = (bell * envelope * syncopation * 0.145 + bass * 0.075)
+                    * (0.82 + 0.18 * (t * 0.13 * std::f32::consts::TAU).sin());
             }
             _ => {
-                let note = root * scale[(step * 3 + bar) % scale.len()] * 0.5;
-                let phase = t * note * std::f32::consts::TAU;
-                let envelope = (1.0 - beat.fract()).powi(3);
-                let bass = (t * root * 0.5 * std::f32::consts::TAU).sin();
-                sample = (phase.sin() * envelope + bass * 0.35) * 0.14;
+                let chord = [
+                    root * 0.5,
+                    root * 0.75,
+                    root,
+                    root * 1.5,
+                    root * scale[(bar + 3) % scale.len()],
+                ];
+                let swell = 0.62 + 0.38 * (t * 0.055 * std::f32::consts::TAU).sin();
+                for (voice, frequency) in chord.into_iter().enumerate() {
+                    let phase = t * frequency * std::f32::consts::TAU;
+                    let slow_detune = 1.0 + voice as f32 * 0.0012;
+                    sample += ((phase * slow_detune).sin()
+                        + 0.32 * (phase * 2.0 + 0.3).sin()
+                        + 0.12 * (phase * 3.0).sin())
+                        * swell;
+                }
+                let melody = [0, 3, 5, 2, 4, 1, 5, 3];
+                let lead = root * scale[melody[(step + bar * 2) % melody.len()]] * 2.0;
+                let vibrato = 1.0 + 0.003 * (t * 4.2 * std::f32::consts::TAU).sin();
+                let lead_env = (1.0 - beat.fract()).powi(2) * 0.5;
+                sample += (t * lead * vibrato * std::f32::consts::TAU).sin() * lead_env;
+                sample *= 0.018;
             }
         }
         let fade_in = smoothstep(0.0, SEAM_FADE_S, t);
@@ -196,6 +226,81 @@ fn generate_music(track: usize) -> Vec<(f32, f32)> {
         samples.push((audible, audible * pan));
     }
     samples
+}
+
+fn generate_feature_sound(lava: bool) -> Vec<(f32, f32)> {
+    let n = (SAMPLE_RATE as f32 * FEATURE_SOUND_DURATION_S) as usize;
+    let mut rng = SmallRng::seed_from_u64(if lava { 0x1AAA_2026 } else { 0xA73E_2026 });
+    let mut low = 0.0f32;
+    let mut very_low = 0.0f32;
+    let mut next_bubble = 0.28f32;
+    let mut bubble_age = 1.0f32;
+    let mut bubble_duration = 0.24f32;
+    let mut bubble_frequency = 230.0f32;
+    let mut bubble_phase = 0.0f32;
+    let mut samples = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let noise = rng.random::<f32>() * 2.0 - 1.0;
+        low += (if lava { 0.006 } else { 0.025 }) * (noise - low);
+        very_low += 0.0015 * (low - very_low);
+
+        let sample = if lava {
+            let rumble =
+                very_low * 0.52 + low * (0.32 + 0.10 * (t * 0.31 * std::f32::consts::TAU).sin());
+            let crackle = if noise > 0.91 {
+                (noise - 0.91) * 1.2
+            } else {
+                0.0
+            };
+            rumble + crackle
+        } else {
+            if t >= next_bubble {
+                bubble_frequency = 155.0 + rng.random::<f32>() * 245.0;
+                bubble_duration = 0.16 + rng.random::<f32>() * 0.25;
+                bubble_age = 0.0;
+                next_bubble = t + 0.22 + rng.random::<f32>() * 0.48;
+            }
+            bubble_age += 1.0 / SAMPLE_RATE as f32;
+            bubble_phase += (bubble_frequency - bubble_age * 240.0).max(70.0)
+                * std::f32::consts::TAU
+                / SAMPLE_RATE as f32;
+            let bubble_envelope = (-bubble_age * 13.0).exp()
+                * (1.0 - smoothstep(bubble_duration * 0.65, bubble_duration, bubble_age));
+            let gurgle = (t * 126.0 * std::f32::consts::TAU
+                + (t * 0.31 * std::f32::consts::TAU).sin() * 1.8)
+                .sin()
+                * 0.045
+                + (t * 191.0 * std::f32::consts::TAU
+                    + (t * 0.19 * std::f32::consts::TAU).sin() * 1.1)
+                    .sin()
+                    * 0.022;
+            let soft_flow = low * 0.28 + very_low * 0.24 + (low - very_low) * 0.08;
+            soft_flow + gurgle + bubble_phase.sin() * bubble_envelope * 0.11
+        };
+        let fade_in = smoothstep(0.0, 0.35, t);
+        let fade_out = smoothstep(0.0, 0.35, FEATURE_SOUND_DURATION_S - t);
+        let sample = sample * fade_in.min(fade_out);
+        let pan = if lava {
+            0.97
+        } else {
+            1.0 + 0.015 * (t * 0.2).sin()
+        };
+        samples.push((sample, sample * pan));
+    }
+    samples
+}
+
+#[derive(Component)]
+pub struct ProximitySound {
+    pub position: Vec3,
+    pub radius: f32,
+    pub max_volume: f32,
+}
+
+fn proximity_gain(distance: f32, radius: f32) -> f32 {
+    let proximity = (1.0 - distance / radius.max(0.001)).clamp(0.0, 1.0);
+    proximity * proximity * (3.0 - 2.0 * proximity)
 }
 
 #[derive(Resource)]
@@ -215,6 +320,45 @@ pub fn spawn_ambient(mut commands: Commands, mut sources: ResMut<Assets<AudioSou
         AudioPlayer::new(handle),
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.32)),
     ));
+
+    let water_handle = sources.add(AudioSource {
+        bytes: Arc::from(wav_bytes(&generate_feature_sound(false)).as_slice()),
+    });
+    let lava_handle = sources.add(AudioSource {
+        bytes: Arc::from(wav_bytes(&generate_feature_sound(true)).as_slice()),
+    });
+    let (fall_x, fall_z) = waterfall_location();
+    for (handle, position, radius, max_volume) in [
+        (
+            water_handle.clone(),
+            Vec3::new(LAKE.0, 0.0, LAKE.1),
+            430.0,
+            0.24,
+        ),
+        (
+            water_handle.clone(),
+            Vec3::new(fall_x, 0.0, fall_z),
+            560.0,
+            0.42,
+        ),
+        (water_handle, Vec3::new(2200.0, 0.0, 3030.0), 380.0, 0.26),
+        (
+            lava_handle,
+            Vec3::new(VOLCANO_CENTER.0, 0.0, VOLCANO_CENTER.1),
+            520.0,
+            0.40,
+        ),
+    ] {
+        commands.spawn((
+            AudioPlayer::new(handle),
+            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+            ProximitySound {
+                position,
+                radius,
+                max_volume,
+            },
+        ));
+    }
 
     let mut tracks = Vec::new();
     for track in 0..3 {
@@ -260,6 +404,19 @@ pub fn update_music(
     }
 }
 
+pub fn update_proximity_audio(
+    rig: Res<crate::camera::CameraRig>,
+    mut sounds: Query<(Entity, &mut AudioSink, &ProximitySound)>,
+) {
+    let listener = Vec3::from_array(rig.pos);
+    for (_, mut sink, sound) in &mut sounds {
+        let distance = listener.distance(sound.position);
+        sink.set_volume(Volume::Linear(
+            sound.max_volume * proximity_gain(distance, sound.radius),
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +430,61 @@ mod tests {
             assert!(samples[0].0.abs() < 0.001);
             assert!(samples.last().unwrap().0.abs() < 0.001);
         }
-        assert_ne!(generate_music(0)[10_000], generate_music(1)[10_000]);
-        assert_ne!(generate_music(1)[10_000], generate_music(2)[10_000]);
+        let tracks = [generate_music(0), generate_music(1), generate_music(2)];
+        assert_ne!(tracks[0][10_000], tracks[1][10_000]);
+        assert_ne!(tracks[1][10_000], tracks[2][10_000]);
+        let rms = |track: &[(f32, f32)]| {
+            (track
+                .iter()
+                .map(|(left, right)| left * left + right * right)
+                .sum::<f32>()
+                / (track.len() * 2) as f32)
+                .sqrt()
+        };
+        assert!((rms(&tracks[1]) - rms(&tracks[2])).abs() > 0.005);
+    }
+
+    #[test]
+    fn feature_sounds_are_distinct_loopable_and_seam_faded() {
+        let water = generate_feature_sound(false);
+        let lava = generate_feature_sound(true);
+        assert_eq!(
+            water.len(),
+            (SAMPLE_RATE as f32 * FEATURE_SOUND_DURATION_S) as usize
+        );
+        assert!(water.iter().any(|(left, _)| left.abs() > 0.02));
+        assert!(lava.iter().any(|(left, _)| left.abs() > 0.02));
+        assert!(water[0].0.abs() < 0.001);
+        assert!(water.last().unwrap().0.abs() < 0.001);
+        assert!(lava[0].0.abs() < 0.001);
+        assert!(lava.last().unwrap().0.abs() < 0.001);
+        assert_ne!(water[1000], lava[1000]);
+    }
+
+    #[test]
+    fn water_sound_is_gentle_without_hissy_high_frequency_energy() {
+        let water = generate_feature_sound(false);
+        let rms =
+            (water.iter().map(|(left, _)| left * left).sum::<f32>() / water.len() as f32).sqrt();
+        let high_frequency_rms = (water
+            .windows(2)
+            .map(|pair| (pair[1].0 - pair[0].0).powi(2))
+            .sum::<f32>()
+            / (water.len() - 1) as f32)
+            .sqrt();
+        assert!(rms > 0.015, "water sound should remain clearly audible");
+        assert!(
+            high_frequency_rms / rms < 0.20,
+            "water sound contains too much hiss: high frequency ratio {}",
+            high_frequency_rms / rms
+        );
+    }
+
+    #[test]
+    fn proximity_audio_fades_to_silence_outside_its_radius() {
+        assert_eq!(proximity_gain(100.0, 100.0), 0.0);
+        assert!(proximity_gain(50.0, 100.0) > 0.0);
+        assert_eq!(proximity_gain(0.0, 100.0), 1.0);
+        assert_eq!(proximity_gain(10.0, 0.0), 0.0);
     }
 }

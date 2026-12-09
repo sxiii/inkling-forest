@@ -180,28 +180,38 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     let to_cam = view.world_position - wp;
     let dist = length(to_cam);
     let v = to_cam / max(dist, 1e-4);
+    let detail_fade = 1.0 - smoothstep(35.0, 180.0, dist);
     let sun = normalize(sun_direction.xyz);
-    let warp = fbm2(wp.xz * 0.065 + vec2<f32>(time * 0.025, -time * 0.035));
-    let phase_a = dot(wp.xz, vec2<f32>(0.73, 0.41)) + time * 0.95 + (warp - 0.5) * 1.8;
-    let phase_b = dot(wp.xz, vec2<f32>(-0.31, 0.89)) - time * 0.68 + (warp - 0.5) * 2.2;
-    let phase_c = dot(wp.xz, vec2<f32>(0.92, 0.18)) + time * 1.45;
-    let dhx = 0.055 * cos(phase_a) * 0.73 + 0.035 * cos(phase_b) * -0.31;
-    let dhz = 0.055 * cos(phase_a) * 0.41 + 0.035 * cos(phase_b) * 0.89;
-    let detail = fbm2(wp.xz * 0.9 + vec2<f32>(time * 0.10, -time * 0.16));
-    let detail_dx = dpdx(detail) * 0.12;
-    let detail_dz = dpdy(detail) * 0.12;
-    var n = normalize(vec3<f32>(-dhx - detail_dx, 1.0, -dhz - detail_dz));
+    let warp = fbm2(wp.xz * 0.035 + vec2<f32>(time * 0.018, -time * 0.026));
+    let phase_a = dot(wp.xz, vec2<f32>(0.73, 0.41)) * 0.8 + time * 1.10 + (warp - 0.5) * 2.4;
+    let phase_b = dot(wp.xz, vec2<f32>(-0.31, 0.89)) * 1.15 - time * 0.76 + (warp - 0.5) * 1.8;
+    let phase_c = dot(wp.xz, vec2<f32>(0.92, 0.18)) * 3.2 + time * 1.45;
+    let dhx = (0.12 * cos(phase_a) * 0.73 * 0.8
+        + 0.075 * cos(phase_b) * -0.31 * 1.15
+        + 0.022 * cos(phase_c) * 0.92 * 3.2)
+        * detail_fade;
+    let dhz = (0.12 * cos(phase_a) * 0.41 * 0.8
+        + 0.075 * cos(phase_b) * 0.89 * 1.15
+        + 0.022 * cos(phase_c) * 0.18 * 3.2)
+        * detail_fade;
+    let detail_scale = mix(0.075, 0.8, detail_fade);
+    let detail = fbm2(wp.xz * detail_scale + vec2<f32>(time * 0.07, -time * 0.11));
+    let detail_dx = dpdx(detail) * 0.055 * detail_fade;
+    let detail_dz = dpdy(detail) * 0.055 * detail_fade;
+    var n = normalize(vec3<f32>(-dhx - detail_dx, 0.92, -dhz - detail_dz));
     if (kind == 9u) {
         n = normalize(vec3<f32>(n.x * 0.55, 0.34, n.z * 0.55));
     }
 
     let fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    let reflected_sky = mix(vec3<f32>(0.24, 0.42, 0.54), vec3<f32>(0.68, 0.77, 0.82), fresnel);
-    let diffuse = 0.20 + 0.42 * max(dot(n, sun), 0.0);
+    let sky_reflection = mix(vec3<f32>(0.20, 0.36, 0.48), vec3<f32>(0.67, 0.78, 0.86), clamp(n.y * 0.7 + 0.3, 0.0, 1.0));
+    let reflected_sky = mix(vec3<f32>(0.035, 0.13, 0.18), sky_reflection, fresnel);
+    let diffuse = 0.12 + 0.48 * max(dot(n, sun), 0.0);
     let reflected = reflect(-sun, n);
-    let specular = pow(max(dot(reflected, v), 0.0), 72.0) * sun_direction.w * 0.82
-        + pow(max(dot(reflected, v), 0.0), 18.0) * 0.06;
-    let flow_noise = fbm2(wp.xz * 0.26 + vec2<f32>(time * 0.08, -time * 0.22));
+    let reflected_dot = max(dot(reflected, v), 0.0);
+    let specular = pow(reflected_dot, 72.0) * sun_direction.w * 0.72
+        + pow(reflected_dot, 18.0) * 0.035;
+    let flow_noise = fbm2(wp.xz * 0.07 + vec2<f32>(time * 0.025, -time * 0.05));
 
     var water_color = vec3<f32>(0.018, 0.095, 0.13);
     var lava_emission = vec3<f32>(0.0);
@@ -210,13 +220,15 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
         water_color = vec3<f32>(0.50, 0.72, 0.78);
         foam = 0.78;
     } else if (kind == 12u) {
-        let cracks = fbm2(wp.xz * 0.82 + vec2<f32>(time * 0.04, -time * 0.12));
-        let fissures = smoothstep(0.52, 0.83, cracks + 0.18 * sin(phase_c + cracks * 8.0));
-        water_color = mix(vec3<f32>(0.045, 0.006, 0.001), vec3<f32>(0.42, 0.035, 0.002), fissures);
+        let crust = fbm2(wp.xz * 0.13 + vec2<f32>(time * 0.018, -time * 0.04));
+        let fissure_noise = fbm2(wp.xz * 0.34 + vec2<f32>(time * 0.026, -time * 0.055));
+        let fissures = 1.0 - smoothstep(0.018, 0.075, abs(fissure_noise - 0.5));
+        let cooling = smoothstep(0.35, 0.66, crust);
+        water_color = mix(vec3<f32>(0.075, 0.008, 0.001), vec3<f32>(0.018, 0.012, 0.010), cooling);
         lava_emission = mix(
-            vec3<f32>(0.12, 0.008, 0.001),
-            vec3<f32>(3.6, 0.38, 0.012),
-            fissures * (0.76 + 0.24 * sin(time * 2.0 + phase_c) * sin(time * 2.0 + phase_c)),
+            vec3<f32>(0.16, 0.012, 0.001),
+            vec3<f32>(3.8, 0.52, 0.018),
+            fissures * (0.78 + 0.22 * sin(time * 1.4 + phase_c) * sin(time * 1.4 + phase_c)),
         );
     } else if (kind == 9u) {
         let streaks = fbm2(vec2<f32>(wp.x * 0.75 + time * 0.11, wp.y * 0.38 - time * 1.8));
@@ -230,16 +242,19 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
         foam = smoothstep(0.60, 0.84, churn) * 0.68
             * (1.0 - smoothstep(0.78, 1.0, in.uv_b.y));
     } else {
-        water_color = mix(water_color, vec3<f32>(0.035, 0.20, 0.25), flow_noise * 0.55);
+        water_color = mix(water_color, vec3<f32>(0.035, 0.20, 0.25), flow_noise * 0.22);
         let shore = smoothstep(0.72, 0.98, in.uv_b.y);
-        let lacy = fbm2(wp.xz * 0.48 + vec2<f32>(time * 0.12, -time * 0.19));
+        let foam_scale = mix(0.055, 0.32, detail_fade);
+        let lacy = fbm2(wp.xz * foam_scale + vec2<f32>(time * 0.045, -time * 0.07));
         foam = shore * smoothstep(0.54, 0.78, lacy) * 0.72;
-        foam += smoothstep(0.77, 0.91, flow_noise) * 0.06;
+        foam += smoothstep(0.78, 0.93, flow_noise) * 0.045;
+        let shallow = smoothstep(0.60, 0.98, in.uv_b.y);
+        water_color = mix(water_color, vec3<f32>(0.045, 0.23, 0.26), shallow * 0.62);
     }
 
     water_color = mix(water_color, vec3<f32>(0.83, 0.91, 0.90), foam);
     var color = water_color * (diffuse * sun_color.rgb + ambient.rgb * 0.34)
-        + reflected_sky * (0.18 + fresnel * 0.72)
+        + reflected_sky * (0.24 + fresnel * 0.84)
         + sun_color.rgb * specular;
     if (kind == 12u) {
         color = water_color * (0.25 + diffuse * 0.35) + lava_emission;

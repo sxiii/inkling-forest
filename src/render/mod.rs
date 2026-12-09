@@ -3,6 +3,7 @@
 
 pub mod ambient;
 pub mod camera;
+pub mod day_cycle;
 pub mod features;
 pub mod flythrough;
 pub mod hud;

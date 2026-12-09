@@ -22,10 +22,11 @@ use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, Window, WindowPlugin, WindowResolution};
 
-use render::ambient::{spawn_ambient, update_music};
+use render::ambient::{spawn_ambient, update_music, update_proximity_audio};
 use render::camera::{
     CursorGrabbed, SpawnParams, input_and_update, mouse_look, spawn_camera, update_camera,
 };
+use render::day_cycle::{DayCycle, spawn_weather, update_day_cycle};
 use render::features::{animate_water, spawn_landmarks};
 use render::flythrough::{Flythrough, update_flythrough};
 use render::hud::{spawn_hud, update_hud};
@@ -233,6 +234,7 @@ fn main() {
         cli.flythrough.unwrap_or(300.0),
         cli.flythrough.is_some(),
     ));
+    app.insert_resource(DayCycle::default());
 
     // Wind state: trees sway when on.
     app.insert_resource(Wind::default());
@@ -265,6 +267,7 @@ fn main() {
             spawn_sun,
             spawn_sky,
             spawn_hud,
+            spawn_weather,
         )
             .chain(),
     );
@@ -276,6 +279,7 @@ fn main() {
             Update,
             (
                 update_flythrough,
+                update_day_cycle,
                 animate_water,
                 update_visibility,
                 update_camera,
@@ -294,6 +298,8 @@ fn main() {
                 input_and_update,
                 update_flythrough,
                 update_music,
+                update_proximity_audio,
+                update_day_cycle,
                 animate_water,
                 update_visibility,
                 update_camera,
