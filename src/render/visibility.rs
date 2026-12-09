@@ -17,6 +17,16 @@ use crate::world::forest::build_groundcover_cell;
 const TREE_CELLS_PER_FRAME: usize = 6;
 const GROUND_CELLS_PER_FRAME: usize = 2;
 
+fn remove_ground_mesh(meshes: &mut Assets<Mesh>, mesh: Option<Handle<Mesh>>) {
+    if let Some(mesh) = mesh {
+        meshes.remove(mesh.id());
+    }
+}
+
+fn ground_needs_build(distance: f32, built: bool) -> bool {
+    distance < GROUND_IN && !built
+}
+
 pub fn update_visibility(
     mut commands: Commands,
     mut world: ResMut<WorldAssets>,
@@ -62,8 +72,7 @@ pub fn update_visibility(
                 }
             }
         }
-        if d < GROUND_IN
-            && world.ground[cell].is_none()
+        if ground_needs_build(d, world.ground_built[cell])
             && crate::render::quality::flag("INKLING_GROUND")
         {
             want_ground.push((d, cell));
@@ -71,6 +80,8 @@ pub fn update_visibility(
             && let Some(e) = world.ground[cell].take()
         {
             commands.entity(e).despawn();
+            remove_ground_mesh(&mut meshes, world.ground_meshes[cell].take());
+            world.ground_built[cell] = false;
         }
     }
 
@@ -94,17 +105,47 @@ pub fn update_visibility(
     };
     for &(_, cell) in want_ground.iter().take(budget) {
         let m = build_groundcover_cell(&world.field, cell, &world.cells[cell]);
+        world.ground_built[cell] = true;
         if m.indices.is_empty() {
             continue;
         }
+        let mesh = meshes.add(mesh_from_out(&m));
         let e = commands
             .spawn((
-                Mesh3d(meshes.add(mesh_from_out(&m))),
+                Mesh3d(mesh.clone()),
                 MeshMaterial3d(world.material.clone()),
                 Transform::default(),
                 NotShadowCaster,
             ))
             .id();
         world.ground[cell] = Some(e);
+        world.ground_meshes[cell] = Some(mesh);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_ground_cells_are_not_queued_again() {
+        assert!(ground_needs_build(GROUND_IN - 1.0, false));
+        assert!(!ground_needs_build(GROUND_IN - 1.0, true));
+        assert!(!ground_needs_build(GROUND_IN, false));
+    }
+
+    #[test]
+    fn streamed_out_ground_meshes_are_removed_from_assets() {
+        let mut meshes = Assets::<Mesh>::default();
+        let mesh = meshes.add(Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        ));
+        let id = mesh.id();
+        assert!(meshes.get(id).is_some());
+
+        remove_ground_mesh(&mut meshes, Some(mesh));
+
+        assert!(meshes.get(id).is_none());
     }
 }

@@ -29,6 +29,7 @@ pub const FULL_END: f32 = 95.0;
 pub const MID_END: f32 = 360.0;
 pub const FADE: f32 = 30.0;
 pub const GROUND_END: f32 = 120.0;
+const FULL_LOD_DISTANCE_STEPS: f32 = 48.0;
 /// Cells whose centre is within this distance have tree entities spawned.
 pub const STREAM_IN: f32 = MID_END + FADE + 64.0;
 pub const STREAM_OUT: f32 = STREAM_IN + 64.0;
@@ -42,10 +43,14 @@ pub struct WorldAssets {
     pub full_meshes: Vec<Handle<Mesh>>,
     pub mid_meshes: Vec<Handle<Mesh>>,
     pub material: Handle<ForestMaterial>,
+    pub water_material: Handle<ForestMaterial>,
     pub proxy_per_cell: Vec<Option<Entity>>,
     pub proxy_visible: Vec<bool>,
     pub tree_entities: Vec<Option<Vec<Entity>>>,
     pub ground: Vec<Option<Entity>>,
+    pub ground_meshes: Vec<Option<Handle<Mesh>>>,
+    /// Tracks completed ground-cover builds, including cells with no geometry.
+    pub ground_built: Vec<bool>,
     pub total_trees: usize,
     pub streamed_trees: usize,
     pub warm: bool,
@@ -128,6 +133,11 @@ fn model_index(s: usize, v: usize) -> usize {
     s * VARIANTS + v
 }
 
+fn full_lod_end(scale: f32) -> f32 {
+    let distance = FULL_END * (0.5 + 0.5 * scale.min(1.0));
+    (distance * FULL_LOD_DISTANCE_STEPS / FULL_END).round() * FULL_END / FULL_LOD_DISTANCE_STEPS
+}
+
 pub fn spawn_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -184,7 +194,10 @@ pub fn spawn_world(
         atlas_handle,
         Vec4::new(MID_END, MID_END + FADE, GROUND_END - 15.0, GROUND_END),
     );
-    let material = materials.add(forest_mat);
+    let material = materials.add(forest_mat.clone());
+    let mut water_mat = forest_mat;
+    water_mat.water_time.y = 0.84;
+    let water_material = materials.add(water_mat);
 
     let terrain = build_terrain(&field);
     commands.spawn((
@@ -192,7 +205,6 @@ pub fn spawn_world(
         MeshMaterial3d(material.clone()),
         Transform::default(),
     ));
-
     let mut proxy_per_cell = vec![None; GRID_CELLS * GRID_CELLS];
     for (cell, list) in cells.iter().enumerate() {
         if list.is_empty() || !crate::render::quality::flag("INKLING_PROXIES") {
@@ -228,10 +240,13 @@ pub fn spawn_world(
         full_meshes,
         mid_meshes,
         material,
+        water_material,
         proxy_per_cell,
         proxy_visible: vec![true; n],
         tree_entities: vec![None; n],
         ground: vec![None; n],
+        ground_meshes: vec![None; n],
+        ground_built: vec![false; n],
         total_trees,
         streamed_trees: 0,
         warm: false,
@@ -249,7 +264,7 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
         };
         let tag = MeshTag::new(tint_tag(t.tint));
         // small trees switch to mid detail earlier
-        let full_end = FULL_END * (0.5 + 0.5 * t.scale.min(1.0));
+        let full_end = full_lod_end(t.scale);
         let sway = SwayTree::from_tree(t.x, t.z, t.yaw, t.scale);
         if !crate::render::quality::flag("INKLING_VRANGE") {
             out.push(
@@ -303,4 +318,22 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
 
 pub fn cell_center_xz(cell: usize) -> (f32, f32) {
     cell_center(cell)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_lod_ranges_have_bounded_unique_values() {
+        let mut distances = std::collections::HashSet::new();
+        for i in 0..100_000 {
+            let scale = i as f32 / 100_000.0 * 1.3;
+            distances.insert(full_lod_end(scale).to_bits());
+        }
+
+        assert!(distances.len() <= FULL_LOD_DISTANCE_STEPS as usize + 1);
+        assert!((FULL_END * 0.5..=FULL_END).contains(&full_lod_end(1.0)));
+        assert!(full_lod_end(0.5) <= full_lod_end(1.0));
+    }
 }

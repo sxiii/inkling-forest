@@ -32,6 +32,7 @@ import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_text
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var atlas: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var atlas_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var<uniform> lod: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(11) var<uniform> water_time: vec4<f32>;
 
 const BAYER: array<f32, 16> = array<f32, 16>(
     0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -71,6 +72,21 @@ fn fbm2(p: vec2<f32>) -> f32 {
     return v;
 }
 
+fn snow_region(p: vec2<f32>) -> f32 {
+    let d = distance(p, vec2<f32>(620.0, 980.0));
+    return 1.0 - smoothstep(480.0, 850.0, d);
+}
+
+fn steppe_region(p: vec2<f32>) -> f32 {
+    let d = distance(p, vec2<f32>(3470.0, 3450.0));
+    return 1.0 - smoothstep(520.0, 920.0, d);
+}
+
+fn volcano_region(p: vec2<f32>) -> f32 {
+    let d = distance(p, vec2<f32>(850.0, 3480.0));
+    return 1.0 - smoothstep(510.0, 900.0, d);
+}
+
 // Light reaching a point under the canopy: sun flecks through gaps in the
 // crowns. The fleck pattern is projected along the sun ray so it stays put on
 // trunks and floor alike; crowns (high height fraction) stay sunlit.
@@ -87,7 +103,7 @@ fn canopy_occ(frac: f32, cover: f32) -> f32 {
 }
 
 // Surface kinds (mesh uv_b.x): 0 foliage card, 1 bark, 2 birch bark, 3 rock,
-// 4 ground-cover card, 5 far impostor card, 6 terrain.
+// 4 ground-cover card, 5 far impostor card, 6 terrain, 7 water, 8 cave shadow.
 struct Surface {
     albedo: vec3<f32>,
     normal: vec3<f32>,
@@ -158,6 +174,86 @@ fn dither_discard(in: VertexOutput) {
     }
 }
 
+fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
+    let wp = in.world_position.xyz;
+    let time = water_time.x;
+    let to_cam = view.world_position - wp;
+    let dist = length(to_cam);
+    let v = to_cam / max(dist, 1e-4);
+    let sun = normalize(sun_direction.xyz);
+    let warp = fbm2(wp.xz * 0.065 + vec2<f32>(time * 0.025, -time * 0.035));
+    let phase_a = dot(wp.xz, vec2<f32>(0.73, 0.41)) + time * 0.95 + (warp - 0.5) * 1.8;
+    let phase_b = dot(wp.xz, vec2<f32>(-0.31, 0.89)) - time * 0.68 + (warp - 0.5) * 2.2;
+    let phase_c = dot(wp.xz, vec2<f32>(0.92, 0.18)) + time * 1.45;
+    let dhx = 0.055 * cos(phase_a) * 0.73 + 0.035 * cos(phase_b) * -0.31;
+    let dhz = 0.055 * cos(phase_a) * 0.41 + 0.035 * cos(phase_b) * 0.89;
+    let detail = fbm2(wp.xz * 0.9 + vec2<f32>(time * 0.10, -time * 0.16));
+    let detail_dx = dpdx(detail) * 0.12;
+    let detail_dz = dpdy(detail) * 0.12;
+    var n = normalize(vec3<f32>(-dhx - detail_dx, 1.0, -dhz - detail_dz));
+    if (kind == 9u) {
+        n = normalize(vec3<f32>(n.x * 0.55, 0.34, n.z * 0.55));
+    }
+
+    let fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    let reflected_sky = mix(vec3<f32>(0.24, 0.42, 0.54), vec3<f32>(0.68, 0.77, 0.82), fresnel);
+    let diffuse = 0.20 + 0.42 * max(dot(n, sun), 0.0);
+    let reflected = reflect(-sun, n);
+    let specular = pow(max(dot(reflected, v), 0.0), 72.0) * sun_direction.w * 0.82
+        + pow(max(dot(reflected, v), 0.0), 18.0) * 0.06;
+    let flow_noise = fbm2(wp.xz * 0.26 + vec2<f32>(time * 0.08, -time * 0.22));
+
+    var water_color = vec3<f32>(0.018, 0.095, 0.13);
+    var lava_emission = vec3<f32>(0.0);
+    var foam = 0.0;
+    if (kind == 11u) {
+        water_color = vec3<f32>(0.50, 0.72, 0.78);
+        foam = 0.78;
+    } else if (kind == 12u) {
+        let cracks = fbm2(wp.xz * 0.82 + vec2<f32>(time * 0.04, -time * 0.12));
+        let fissures = smoothstep(0.52, 0.83, cracks + 0.18 * sin(phase_c + cracks * 8.0));
+        water_color = mix(vec3<f32>(0.045, 0.006, 0.001), vec3<f32>(0.42, 0.035, 0.002), fissures);
+        lava_emission = mix(
+            vec3<f32>(0.12, 0.008, 0.001),
+            vec3<f32>(3.6, 0.38, 0.012),
+            fissures * (0.76 + 0.24 * sin(time * 2.0 + phase_c) * sin(time * 2.0 + phase_c)),
+        );
+    } else if (kind == 9u) {
+        let streaks = fbm2(vec2<f32>(wp.x * 0.75 + time * 0.11, wp.y * 0.38 - time * 1.8));
+        let broken = sin(wp.x * 2.4 + time * 2.3 + streaks * 4.0);
+        water_color = mix(vec3<f32>(0.10, 0.34, 0.42), vec3<f32>(0.62, 0.78, 0.79), smoothstep(0.28, 0.80, streaks + broken * 0.12));
+        foam = smoothstep(0.74, 0.92, streaks) * 0.30;
+    } else if (kind == 10u) {
+        let churn = fbm2(wp.xz * 0.72 + vec2<f32>(time * 0.34, -time * 0.58))
+            + 0.22 * sin(phase_c + detail * 3.0);
+        water_color = vec3<f32>(0.18, 0.43, 0.48);
+        foam = smoothstep(0.60, 0.84, churn) * 0.68
+            * (1.0 - smoothstep(0.78, 1.0, in.uv_b.y));
+    } else {
+        water_color = mix(water_color, vec3<f32>(0.035, 0.20, 0.25), flow_noise * 0.55);
+        let shore = smoothstep(0.72, 0.98, in.uv_b.y);
+        let lacy = fbm2(wp.xz * 0.48 + vec2<f32>(time * 0.12, -time * 0.19));
+        foam = shore * smoothstep(0.54, 0.78, lacy) * 0.72;
+        foam += smoothstep(0.77, 0.91, flow_noise) * 0.06;
+    }
+
+    water_color = mix(water_color, vec3<f32>(0.83, 0.91, 0.90), foam);
+    var color = water_color * (diffuse * sun_color.rgb + ambient.rgb * 0.34)
+        + reflected_sky * (0.18 + fresnel * 0.72)
+        + sun_color.rgb * specular;
+    if (kind == 12u) {
+        color = water_color * (0.25 + diffuse * 0.35) + lava_emission;
+    }
+    color = mix(color, vec3<f32>(0.88, 0.95, 0.94), foam * 0.62);
+
+    let h = max(min(wp.y, view.world_position.y), 0.0);
+    let height_k = mix(1.0, exp(-h * 0.008), 0.65);
+    let fog_t = (1.0 - exp(-max(dist - fog_range.x, 0.0) * fog_range.z * height_k)) * fog_range.w;
+    let fog_col = mix(fog_color.rgb, sun_color.rgb * 1.25, pow(clamp(dot(-v, sun), 0.0, 1.0), 6.0) * 0.45);
+    let alpha = select(mix(water_time.y, 0.98, foam * 0.78), 1.0, kind == 12u);
+    return vec4<f32>(mix(color, fog_col, fog_t), alpha);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let kind = u32(round(in.uv_b.x));
@@ -169,18 +265,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     }
     let wp = in.world_position.xyz;
     let dist = distance(wp, view.world_position);
+    let ground_dist = distance(wp.xz, view.world_position.xz);
     let bay = bayer(in.position.xy);
 
     if ((kind == 0u || kind == 4u || kind == 5u) && tex.a < 0.5) {
         discard;
     }
-    if (kind == 4u && 1.0 - smoothstep(lod.z, lod.w, dist) < bay) {
+    if (kind == 4u && 1.0 - smoothstep(lod.z, lod.w, ground_dist) < bay) {
         discard;
     }
     if (kind == 5u && smoothstep(lod.x, lod.y, dist) < bay) {
         discard;
     }
     dither_discard(in);
+    if (kind == 7u || kind == 9u || kind == 10u || kind == 11u || kind == 12u) {
+        return shade_water(in, kind);
+    }
 
     let tag = get_tag(in.instance_index);
     var tint = 1.0;
@@ -203,6 +303,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         }
         if (kind == 5u) {
             s.ao = 0.85;
+        }
+        if (kind == 0u) {
+            let snow = snow_region(wp.xz);
+            let accumulation = smoothstep(0.08, 0.78, fbm2(wp.xz * 0.14 + wp.y * 0.021));
+            let cap = smoothstep(0.10, 0.72, normalize(in.world_normal).y);
+            let coverage = snow * cap * (0.50 + accumulation * 0.50);
+            s.albedo = mix(s.albedo, vec3<f32>(0.77, 0.83, 0.87), coverage * 0.92);
+        }
+        if (kind == 4u) {
+            let snow = snow_region(wp.xz);
+            let snow_noise = fbm2(wp.xz * 0.20 + vec2<f32>(wp.y * 0.12, wp.y * 0.12));
+            let snow_cover = snow * smoothstep(0.18, 0.72, snow_noise + 0.28);
+            s.albedo = mix(s.albedo, vec3<f32>(0.78, 0.84, 0.88), snow_cover * 0.98);
+            let steppe = steppe_region(wp.xz);
+            s.albedo = mix(s.albedo, vec3<f32>(0.34, 0.25, 0.11) * (0.8 + 0.35 * tex.g), steppe * 0.95);
         }
     } else if (kind == 1u) {
         // conifer bark: vertical furrows, plates, lichen
@@ -231,6 +346,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         let moss = smoothstep(0.45, 0.85, n.y) * smoothstep(0.35, 0.6, fbm2(wp.xz * 0.9));
         alb = mix(alb, vec3<f32>(0.12, 0.19, 0.06), moss);
         s.albedo = alb;
+    } else if (kind == 7u) {
+        let ripple = vnoise(wp.xz * 0.075) * 0.16 + vnoise(wp.xz * 0.21) * 0.08;
+        s.albedo = in.color.rgb * (0.82 + ripple);
+        s.ao = 0.95;
+    } else if (kind == 8u) {
+        s.albedo = in.color.rgb;
+        s.ao = 0.35;
     } else {
         // terrain: open ground colour blended into forest floor under stands
         let density = in.color.a;
@@ -245,6 +367,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         let under = smoothstep(0.08, 0.55, density) * (1.0 - smoothstep(0.62, 0.9, 1.0 - normalize(in.world_normal).y + 0.6));
         s.albedo = mix(open, floor, under);
         s.ao = mix(1.0, 0.55, under);
+    }
+    if (kind == 6u) {
+        let snow = snow_region(wp.xz);
+        let snow_noise = fbm2(wp.xz * 0.12) * 0.5 + fbm2(wp.xz * 0.47) * 0.5;
+        let snow_cover = snow * smoothstep(0.26, 0.66, snow_noise + normalize(in.world_normal).y * 0.30);
+        s.albedo = mix(s.albedo, vec3<f32>(0.76, 0.82, 0.85), snow_cover * 0.96);
+
+        let steppe = steppe_region(wp.xz);
+        let dry_noise = fbm2(wp.xz * 0.17) * 0.55 + fbm2(wp.xz * 0.59) * 0.45;
+        let dry_grass = mix(vec3<f32>(0.27, 0.22, 0.11), vec3<f32>(0.43, 0.34, 0.16), dry_noise);
+        s.albedo = mix(s.albedo, dry_grass, steppe * 0.94);
+
+        let volcano = volcano_region(wp.xz);
+        let ash = fbm2(wp.xz * 0.16) * 0.55 + fbm2(wp.xz * 0.53) * 0.45;
+        let basalt = mix(vec3<f32>(0.025, 0.021, 0.019), vec3<f32>(0.12, 0.085, 0.065), ash);
+        s.albedo = mix(s.albedo, basalt, volcano * 0.99);
     }
     if (!front && (kind == 0u || kind == 4u)) {
         s.albedo = s.albedo * 0.92;
