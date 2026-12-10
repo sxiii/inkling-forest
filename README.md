@@ -4,6 +4,7 @@ Involved AIs:
 * Inkling 2 Mini
 * ChatGPT Luna
 * Qwen4-35B
+* Several other AIs via OpenHands and Hermes (routed with OmniRoute)
 
 <img width="1920" height="1080" alt="Screenshot From 2026-12-10 10-05-29" src="https://github.com/user-attachments/assets/e914669c-1922-46a6-89b2-f07e84d373e2" />
 <img width="1920" height="1080" alt="Screenshot From 2026-12-10 10-05-34" src="https://github.com/user-attachments/assets/9282d0dd-98db-463e-ada6-02cd5f9c5fef" />
