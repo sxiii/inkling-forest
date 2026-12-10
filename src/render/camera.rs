@@ -6,7 +6,9 @@ use bevy::camera::{
     visibility::RenderLayers,
 };
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseButton};
-use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion};
+use bevy::pbr::{
+    AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel,
+};
 use bevy::prelude::*;
 use bevy::render::view::{Msaa, Tonemapping};
 use bevy::ui::IsDefaultUiCamera;
@@ -98,9 +100,16 @@ pub fn spawn_camera(
         ))
         .id();
     if crate::render::quality::flag("INKLING_SSAO") {
-        commands
-            .entity(cam)
-            .insert(ScreenSpaceAmbientOcclusion::default());
+        let quality_level = match crate::render::quality::value("INKLING_SSAO_QUALITY", 1) {
+            0 => ScreenSpaceAmbientOcclusionQualityLevel::Low,
+            1 => ScreenSpaceAmbientOcclusionQualityLevel::Medium,
+            2 => ScreenSpaceAmbientOcclusionQualityLevel::High,
+            _ => ScreenSpaceAmbientOcclusionQualityLevel::Ultra,
+        };
+        commands.entity(cam).insert(ScreenSpaceAmbientOcclusion {
+            quality_level,
+            ..default()
+        });
     }
 
     // UI camera for the HUD. Higher order so it draws on top of the 3D scene;

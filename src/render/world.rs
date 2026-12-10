@@ -255,6 +255,8 @@ pub fn spawn_world(
 
 pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usize) -> Vec<Entity> {
     let mut out = Vec::with_capacity(world.cells[cell].len() * 2);
+    let mid_tree_shadows =
+        crate::render::quality::flag_with_default("INKLING_MID_TREE_SHADOWS", false);
     for t in &world.cells[cell] {
         let mi = model_index(t.species as usize, t.variant);
         let transform = Transform {
@@ -296,22 +298,24 @@ pub fn spawn_cell_trees(commands: &mut Commands, world: &WorldAssets, cell: usiz
                 ))
                 .id(),
         );
-        out.push(
-            commands
-                .spawn((
-                    Mesh3d(world.mid_meshes[mi].clone()),
-                    MeshMaterial3d(world.material.clone()),
-                    tag,
-                    transform,
-                    sway,
-                    VisibilityRange {
-                        start_margin: full_end..full_end + FADE * 0.7,
-                        end_margin: MID_END..MID_END + FADE,
-                        use_aabb: false,
-                    },
-                ))
-                .id(),
-        );
+        let mid_tree = commands
+            .spawn((
+                Mesh3d(world.mid_meshes[mi].clone()),
+                MeshMaterial3d(world.material.clone()),
+                tag,
+                transform,
+                sway,
+                VisibilityRange {
+                    start_margin: full_end..full_end + FADE * 0.7,
+                    end_margin: MID_END..MID_END + FADE,
+                    use_aabb: false,
+                },
+            ))
+            .id();
+        if !mid_tree_shadows {
+            commands.entity(mid_tree).insert(NotShadowCaster);
+        }
+        out.push(mid_tree);
     }
     out
 }

@@ -287,7 +287,11 @@ fn lake_level() -> f32 {
         (0..128)
             .map(|i| {
                 let angle = i as f32 / 128.0 * std::f32::consts::TAU;
-                base_terrain_height(cx + angle.cos() * rx, cz + angle.sin() * rz)
+                let radius = lake_footprint_extent(angle);
+                base_terrain_height(
+                    cx + angle.cos() * rx * radius,
+                    cz + angle.sin() * rz * radius,
+                )
             })
             .fold(f32::INFINITY, f32::min)
             - 0.5
@@ -314,7 +318,27 @@ pub fn waterfall_levels() -> (f32, f32) {
 
 fn lake_radius(x: f32, z: f32) -> f32 {
     let (cx, cz, rx, rz) = LAKE;
-    (((x - cx) / rx).powi(2) + ((z - cz) / rz).powi(2)).sqrt()
+    let nx = (x - cx) / rx;
+    let nz = (z - cz) / rz;
+    let angle = nz.atan2(nx);
+    nx.hypot(nz) / lake_footprint_extent(angle)
+}
+
+pub fn lake_footprint_extent(angle: f32) -> f32 {
+    let (cx, cz, _, _) = LAKE;
+    let inlet = RIVER_POINTS[3];
+    let outlet = RIVER_POINTS[5];
+    let inlet_angle = (inlet.1 - cz).atan2(inlet.0 - cx);
+    let outlet_angle = (outlet.1 - cz).atan2(outlet.0 - cx);
+    let angular_distance = |target: f32| {
+        let delta = (angle - target).abs();
+        delta.min(std::f32::consts::TAU - delta)
+    };
+    let lobe = |target: f32| {
+        let spread = angular_distance(target) / 0.36;
+        (-spread * spread).exp()
+    };
+    1.0 + 1.8 * lobe(inlet_angle).max(lobe(outlet_angle))
 }
 
 /// Water surface height; returns `None` outside the river/lake.
@@ -435,6 +459,19 @@ mod tests {
             assert!(terrain_height(x, z) < water);
             assert!(water - terrain_height(x, z) >= 1.0);
         }
+    }
+
+    #[test]
+    fn lake_footprint_follows_the_river_inlet_and_outlet() {
+        let level = lake_level();
+        for &(x, z) in &[RIVER_POINTS[3], RIVER_POINTS[5]] {
+            assert!(
+                lake_radius(x, z) < 1.0,
+                "lake should blend into river near ({x}, {z})"
+            );
+            assert!(terrain_height(x, z) < level);
+        }
+        assert!(lake_radius(LAKE.0 + LAKE.2 * 1.1, LAKE.1) > 1.0);
     }
 
     #[test]

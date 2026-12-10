@@ -8,8 +8,8 @@ use crate::render::world::{WorldAssets, mesh_from_out};
 use crate::world::field::Field;
 use crate::world::heightmap::{
     BERRY_PATCHES, LAKE, LAVA_ROUTE, RIVER_POINTS, STEPPE_CENTER, VOLCANO_CENTER,
-    WATERFALL_SEGMENT, WATERFALL_T, WATERFALL_TRANSITION, lava_flow_height, terrain_height,
-    water_surface_height, waterfall_levels, waterfall_location,
+    WATERFALL_SEGMENT, WATERFALL_T, WATERFALL_TRANSITION, lake_footprint_extent, lava_flow_height,
+    terrain_height, water_surface_height, waterfall_levels, waterfall_location,
 };
 use crate::world::mesh::{MeshOut, V3, kind, norm};
 
@@ -36,7 +36,7 @@ const BOULDERS: [(f32, f32, f32, f32); 12] = [
     (2230.0, 1532.0, 10.0, 1.8),
     (2240.0, 2650.0, 19.0, 1.1),
     (2165.0, 2510.0, 13.0, 2.4),
-    (1965.0, 2400.0, 11.0, 0.4),
+    (1930.0, 2370.0, 11.0, 0.4),
     (2370.0, 1610.0, 5.0, 1.4),
     (2440.0, 1590.0, 6.5, 0.3),
     (2180.0, 1600.0, 3.8, 2.2),
@@ -106,8 +106,8 @@ fn water_vertex(
 fn lake_shore_radius(angle: f32, level: f32) -> f32 {
     let (cx, cz, rx, rz) = LAKE;
     let (sin, cos) = angle.sin_cos();
-    let mut low = 0.72;
-    let mut high = 1.0;
+    let mut low = 0.0;
+    let mut high = lake_footprint_extent(angle) + 0.55;
     for _ in 0..18 {
         let radius = (low + high) * 0.5;
         if terrain_height(cx + cos * rx * radius, cz + sin * rz * radius) < level {
@@ -125,7 +125,7 @@ fn lake_contains(x: f32, z: f32, level: f32) -> bool {
     let nz = (z - cz) / rz;
     let radius = nx.hypot(nz);
     let angle = nz.atan2(nx);
-    radius < lake_shore_radius(angle, level) - 0.10
+    radius < lake_shore_radius(angle, level) - 0.03
 }
 
 fn river_bank_distance(
@@ -1467,6 +1467,14 @@ mod tests {
         assert!(lake.uv2.iter().any(|uv| uv[1] < 0.01));
         assert!(lake.uv2.iter().any(|uv| uv[1] > 0.99));
         assert!(lake.triangle_count() >= 9_000);
+        for &(x, z) in &[RIVER_POINTS[3], RIVER_POINTS[5]] {
+            assert!(
+                lake.positions
+                    .iter()
+                    .any(|position| (position[0] - x).hypot(position[2] - z) < 12.0),
+                "lake mesh should cover the river junction at ({x}, {z})"
+            );
+        }
     }
 
     #[test]
