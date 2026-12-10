@@ -181,6 +181,7 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     let dist = length(to_cam);
     let v = to_cam / max(dist, 1e-4);
     let detail_fade = 1.0 - smoothstep(35.0, 180.0, dist);
+    let river_surface = kind == 7u && in.uv.y < 4.0;
     let sun = normalize(sun_direction.xyz);
     let warp = fbm2(wp.xz * 0.035 + vec2<f32>(time * 0.018, -time * 0.026));
     let phase_a = dot(wp.xz, vec2<f32>(0.73, 0.41)) * 0.8 + time * 1.10 + (warp - 0.5) * 2.4;
@@ -189,15 +190,15 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     let dhx = (0.12 * cos(phase_a) * 0.73 * 0.8
         + 0.075 * cos(phase_b) * -0.31 * 1.15
         + 0.022 * cos(phase_c) * 0.92 * 3.2)
-        * detail_fade;
+        * detail_fade * select(1.0, 0.08, river_surface);
     let dhz = (0.12 * cos(phase_a) * 0.41 * 0.8
         + 0.075 * cos(phase_b) * 0.89 * 1.15
         + 0.022 * cos(phase_c) * 0.18 * 3.2)
-        * detail_fade;
+        * detail_fade * select(1.0, 0.08, river_surface);
     let detail_scale = mix(0.075, 0.8, detail_fade);
     let detail = fbm2(wp.xz * detail_scale + vec2<f32>(time * 0.07, -time * 0.11));
-    let detail_dx = dpdx(detail) * 0.055 * detail_fade;
-    let detail_dz = dpdy(detail) * 0.055 * detail_fade;
+    let detail_dx = dpdx(detail) * 0.055 * detail_fade * select(1.0, 0.18, river_surface);
+    let detail_dz = dpdy(detail) * 0.055 * detail_fade * select(1.0, 0.18, river_surface);
     var n = normalize(vec3<f32>(-dhx - detail_dx, 0.92, -dhz - detail_dz));
     if (kind == 9u) {
         n = normalize(vec3<f32>(n.x * 0.55, 0.34, n.z * 0.55));
@@ -209,9 +210,20 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     let diffuse = 0.12 + 0.48 * max(dot(n, sun), 0.0);
     let reflected = reflect(-sun, n);
     let reflected_dot = max(dot(reflected, v), 0.0);
-    let specular = pow(reflected_dot, 72.0) * sun_direction.w * 0.72
-        + pow(reflected_dot, 18.0) * 0.035;
-    let flow_noise = fbm2(wp.xz * 0.07 + vec2<f32>(time * 0.025, -time * 0.05));
+    let specular = (pow(reflected_dot, 72.0) * sun_direction.w * 0.72
+        + pow(reflected_dot, 18.0) * 0.035)
+        * select(1.0, 0.18, river_surface);
+    let river_phase = in.uv.x * 2.8 - time * 1.15;
+    let river_uv = vec2<f32>(
+        river_phase,
+        in.uv.y * 3.2 + sin(river_phase * 0.7) * 0.22
+    );
+    let river_flow = fbm2(river_uv);
+    let flow_noise = select(
+        fbm2(wp.xz * 0.07 + vec2<f32>(time * 0.025, -time * 0.05)),
+        river_flow,
+        river_surface
+    );
 
     var water_color = vec3<f32>(0.018, 0.095, 0.13);
     var lava_emission = vec3<f32>(0.0);
@@ -242,14 +254,30 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
         foam = smoothstep(0.60, 0.84, churn) * 0.68
             * (1.0 - smoothstep(0.78, 1.0, in.uv_b.y));
     } else {
-        water_color = mix(water_color, vec3<f32>(0.035, 0.20, 0.25), flow_noise * 0.22);
-        let shore = smoothstep(0.72, 0.98, in.uv_b.y);
-        let foam_scale = mix(0.055, 0.32, detail_fade);
-        let lacy = fbm2(wp.xz * foam_scale + vec2<f32>(time * 0.045, -time * 0.07));
-        foam = shore * smoothstep(0.54, 0.78, lacy) * 0.72;
-        foam += smoothstep(0.78, 0.93, flow_noise) * 0.045;
-        let shallow = smoothstep(0.60, 0.98, in.uv_b.y);
-        water_color = mix(water_color, vec3<f32>(0.045, 0.23, 0.26), shallow * 0.62);
+        if river_surface {
+            let cross_current = sin(in.uv.y * 8.5 + river_flow * 5.2 - time * 1.9);
+            let foam_noise = river_flow + cross_current * 0.16;
+            let bank_foam = smoothstep(0.93, 0.99, in.uv_b.y)
+                * smoothstep(0.42, 0.64, foam_noise);
+            let broken_foam = smoothstep(0.68, 0.88, foam_noise) * 0.22;
+            let moving_glints = smoothstep(0.30, 0.82, cross_current * 0.5 + river_flow * 0.5);
+            foam = max(bank_foam * 0.94, broken_foam);
+            water_color = mix(
+                vec3<f32>(0.018, 0.12, 0.16),
+                vec3<f32>(0.08, 0.31, 0.35),
+                0.24 + river_flow * 0.48
+            );
+            water_color = mix(water_color, vec3<f32>(0.38, 0.62, 0.63), moving_glints * 0.16);
+        } else {
+            water_color = mix(water_color, vec3<f32>(0.035, 0.20, 0.25), flow_noise * 0.22);
+            let shore = smoothstep(0.72, 0.98, in.uv_b.y);
+            let foam_scale = mix(0.055, 0.32, detail_fade);
+            let lacy = fbm2(wp.xz * foam_scale + vec2<f32>(time * 0.045, -time * 0.07));
+            foam = shore * smoothstep(0.54, 0.78, lacy) * 0.72;
+            foam += smoothstep(0.78, 0.93, flow_noise) * 0.045;
+            let shallow = smoothstep(0.60, 0.98, in.uv_b.y);
+            water_color = mix(water_color, vec3<f32>(0.045, 0.23, 0.26), shallow * 0.62);
+        }
     }
 
     water_color = mix(water_color, vec3<f32>(0.83, 0.91, 0.90), foam);
@@ -259,7 +287,7 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     if (kind == 12u) {
         color = water_color * (0.25 + diffuse * 0.35) + lava_emission;
     }
-    color = mix(color, vec3<f32>(0.88, 0.95, 0.94), foam * 0.62);
+    color = mix(color, vec3<f32>(0.88, 0.95, 0.94), foam * select(0.62, 0.92, river_surface));
 
     let h = max(min(wp.y, view.world_position.y), 0.0);
     let height_k = mix(1.0, exp(-h * 0.008), 0.65);

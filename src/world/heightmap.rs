@@ -9,6 +9,8 @@ pub const WORLD_SIZE: f32 = 4096.0;
 pub const SNOW_FOREST_CENTER: (f32, f32) = (620.0, 980.0);
 pub const STEPPE_CENTER: (f32, f32) = (3470.0, 3450.0);
 pub const VOLCANO_CENTER: (f32, f32) = (850.0, 3480.0);
+const LAVA_FLOW_RADIUS: f32 = 30.0;
+const LAVA_CHANNEL_RADIUS: f32 = 34.0;
 pub const BERRY_PATCHES: [(f32, f32, u8); 9] = [
     (1830.0, 2360.0, 0),
     (740.0, 1120.0, 0),
@@ -174,7 +176,7 @@ fn crater_pool_surface() -> f32 {
 
 pub fn lava_flow_height(x: f32, z: f32) -> Option<f32> {
     let (distance, level) = lava_nearest(x, z);
-    (distance < 24.0).then_some(level)
+    (distance < LAVA_FLOW_RADIUS).then_some(level)
 }
 
 /// Height before the river, lake and enclosing ridge are applied.
@@ -322,7 +324,7 @@ pub fn water_surface_height(x: f32, z: f32) -> Option<f32> {
         return Some(lake_level());
     }
     let (distance, level) = river_nearest(x, z);
-    (distance <= 13.0).then_some(level)
+    (distance <= 48.0).then_some(level)
 }
 
 /// World-space terrain height, including carved water basins and a natural
@@ -339,16 +341,16 @@ pub fn terrain_height(x: f32, z: f32) -> f32 {
     };
 
     let (river_d, river_level) = river_nearest(x, z);
-    let river_carve = if river_d < 36.0 {
-        (base - (river_level - 4.5)).max(0.0) * (1.0 - smoothstep(16.0, 36.0, river_d))
+    let river_carve = if river_d < 48.0 {
+        (base - (river_level - 5.0)).max(0.0) * (1.0 - smoothstep(30.0, 48.0, river_d))
     } else {
         0.0
     };
 
     let lava_carve = if volcano_biome_mask(x, z) > 0.0 {
         let lava = lava_nearest(x, z);
-        if lava.0 < 24.0 {
-            (base - (lava.1 - 5.0)).max(0.0) * (1.0 - smoothstep(8.0, 24.0, lava.0))
+        if lava.0 < LAVA_CHANNEL_RADIUS {
+            (base - (lava.1 - 5.0)).max(0.0) * (1.0 - smoothstep(20.0, LAVA_CHANNEL_RADIUS, lava.0))
         } else {
             0.0
         }
@@ -390,7 +392,7 @@ pub fn forest_density(x: f32, z: f32) -> f32 {
         .iter()
         .any(|&(bx, bz, _)| (x - bx).hypot(z - bz) < 32.0);
     let feature_clear = lake_clear
-        || river_distance < 24.0
+        || river_distance < 50.0
         || berry_clearing
         || (x - 1900.0).hypot(z - 1700.0) < 42.0
         || steppe_biome_mask(x, z) > 0.03
@@ -406,11 +408,11 @@ pub fn forest_density(x: f32, z: f32) -> f32 {
     let forest = forest * (0.45 + 0.55 * valley_mask);
     let forest = forest * (1.0 - mountain) + snow_forest as u8 as f32 * 0.45;
     let volcano_dist = (x - VOLCANO_CENTER.0).hypot(z - VOLCANO_CENTER.1);
-    let lava_clear = lava_nearest(x, z).0 < 34.0;
-    let volcanic_woodland = 0.26
-        * smoothstep(150.0, 250.0, volcano_dist)
-        * (1.0 - smoothstep(600.0, 790.0, volcano_dist));
-    let volcanic_woodland = if h < 170.0 && slope < 0.78 && !lava_clear {
+    let lava_clear = lava_nearest(x, z).0 < 46.0;
+    let volcanic_woodland = 0.22
+        * smoothstep(118.0, 200.0, volcano_dist)
+        * (1.0 - smoothstep(430.0, 580.0, volcano_dist));
+    let volcanic_woodland = if h < 285.0 && slope < 0.95 && !lava_clear {
         volcanic_woodland
     } else {
         0.0
@@ -443,8 +445,8 @@ mod tests {
         let (x, z) = RIVER_POINTS[0];
         let river = water_surface_height(x, z).unwrap();
         assert!(river - terrain_height(x, z) >= 4.0);
-        assert!(water_surface_height(x + 11.0, z + 1.1).is_some());
-        assert!(water_surface_height(x + 14.0, z + 1.4).is_none());
+        assert!(water_surface_height(x + 32.0, z + 3.2).is_some());
+        assert!(water_surface_height(x + 50.0, z + 5.0).is_none());
     }
 
     #[test]
@@ -575,11 +577,31 @@ mod tests {
     fn volcano_surroundings_have_sparse_trees_but_keep_the_crater_clear() {
         let (x, z) = VOLCANO_CENTER;
         assert_eq!(forest_density(x, z), 0.0);
+        assert!(
+            forest_density(x + 220.0, z) > 0.05,
+            "sparse trees should extend onto the lower outer cone"
+        );
+        assert!(
+            forest_density(x + 320.0, z) > 0.05,
+            "the lower volcano slope should not form a completely barren ring"
+        );
         let surrounding = forest_density(x + 360.0, z + 40.0);
         assert!(
             (0.05..0.35).contains(&surrounding),
             "volcano woodland should be sparse but present, got {surrounding}"
         );
+    }
+
+    #[test]
+    fn lava_flow_surface_covers_the_widened_channel() {
+        let (ax, az) = LAVA_ROUTE[2];
+        let (bx, bz) = LAVA_ROUTE[3];
+        let length = (bx - ax).hypot(bz - az);
+        let normal = [-(bz - az) / length, (bx - ax) / length];
+        let x = ax + (bx - ax) * 0.5;
+        let z = az + (bz - az) * 0.5;
+        assert!(lava_flow_height(x + normal[0] * 28.0, z + normal[1] * 28.0).is_some());
+        assert!(lava_flow_height(x + normal[0] * 31.0, z + normal[1] * 31.0).is_none());
     }
 
     #[test]

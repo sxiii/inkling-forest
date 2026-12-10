@@ -31,13 +31,13 @@ const BOULDERS: [(f32, f32, f32, f32); 12] = [
     (1850.0, 1688.0, 9.0, 0.2),
     (1935.0, 1682.0, 12.0, 1.3),
     (1855.0, 1742.0, 8.0, 2.1),
-    (2260.0, 1500.0, 14.0, 0.7),
+    (2380.0, 1490.0, 14.0, 0.7),
     (2230.0, 1532.0, 10.0, 1.8),
     (2240.0, 2650.0, 19.0, 1.1),
     (2165.0, 2510.0, 13.0, 2.4),
     (1965.0, 2400.0, 11.0, 0.4),
-    (2272.0, 1575.0, 5.0, 1.4),
-    (2318.0, 1581.0, 6.5, 0.3),
+    (2370.0, 1610.0, 5.0, 1.4),
+    (2440.0, 1590.0, 6.5, 0.3),
     (2180.0, 1600.0, 3.8, 2.2),
     (2200.0, 1660.0, 4.4, 0.8),
 ];
@@ -127,6 +127,41 @@ fn lake_contains(x: f32, z: f32, level: f32) -> bool {
     radius < lake_shore_radius(angle, level) - 0.10
 }
 
+fn river_bank_distance(
+    field: &Field,
+    x: f32,
+    z: f32,
+    normal: [f32; 2],
+    side: f32,
+    level: f32,
+) -> f32 {
+    let ground_at = |distance: f32| {
+        field.height(
+            x + normal[0] * side * distance,
+            z + normal[1] * side * distance,
+        )
+    };
+    let mut previous = 0.0;
+    for distance in (2..=48).step_by(2) {
+        let distance = distance as f32;
+        if ground_at(distance) >= level + 0.7 {
+            let mut low = previous;
+            let mut high = distance;
+            for _ in 0..8 {
+                let middle = (low + high) * 0.5;
+                if ground_at(middle) < level + 0.7 {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            return (low + high) * 0.5;
+        }
+        previous = distance;
+    }
+    48.0
+}
+
 fn build_lake() -> MeshOut {
     let mut mesh = MeshOut::default();
     let (cx, cz, rx, rz) = LAKE;
@@ -184,60 +219,129 @@ fn build_lake() -> MeshOut {
     mesh
 }
 
-fn build_river() -> MeshOut {
+fn build_river(field: &Field) -> MeshOut {
     let mut mesh = MeshOut::default();
-    let across = [-9.0f32, -4.5, 0.0, 4.5, 9.0];
+    const ACROSS: [f32; 9] = [-1.0, -0.78, -0.54, -0.28, 0.0, 0.28, 0.54, 0.78, 1.0];
     let lake_level = water_surface_height(LAKE.0, LAKE.1).unwrap_or(terrain_height(LAKE.0, LAKE.1));
+    let mut distance_along = 0.0;
+    let mut rows = Vec::new();
     for (segment, pair) in RIVER_POINTS.windows(2).enumerate() {
         let (ax, az) = pair[0];
         let (bx, bz) = pair[1];
         let dx = bx - ax;
         let dz = bz - az;
         let length = dx.hypot(dz);
-        let steps = (length / 12.0).ceil() as usize;
-        let mut rows = Vec::with_capacity(steps + 1);
+        let steps = (length / 6.0).ceil() as usize;
         for step in 0..=steps {
+            if segment > 0 && step == 0 {
+                continue;
+            }
             let t = step as f32 / steps as f32;
             let x = ax + dx * t;
             let z = az + dz * t;
             let level = water_surface_height(x, z).unwrap_or(terrain_height(x, z)) + 0.04;
-            let half_width = (10.4
-                + (x * 0.013 + z * 0.009).sin() * 0.9
-                + (t * std::f32::consts::TAU * 2.0 + segment as f32).sin() * 0.45)
-                .clamp(9.8, 11.6);
-            let mut row = Vec::with_capacity(across.len());
-            for (i, offset) in across.iter().enumerate() {
-                let offset = offset / 9.0 * half_width;
-                let px = x + dz / length * offset;
-                let pz = z - dx / length * offset;
-                let tint = if i == 2 { 0.20 } else { 0.0 };
-                row.push(water_vertex(
-                    &mut mesh,
-                    [px, level, pz],
+            let width_variation = (x * 0.013 + z * 0.009).sin() * 1.2
+                + (t * std::f32::consts::TAU * 2.0 + segment as f32).sin() * 0.55;
+            let segment_tangent = [dx / length, dz / length];
+            let mut centerline_tangent = segment_tangent;
+            if t < 0.15 && segment > 0 {
+                let previous = RIVER_POINTS[segment - 1];
+                let joint = RIVER_POINTS[segment];
+                let previous_length = (joint.0 - previous.0).hypot(joint.1 - previous.1);
+                let previous_tangent = [
+                    (joint.0 - previous.0) / previous_length,
+                    (joint.1 - previous.1) / previous_length,
+                ];
+                let joint_tangent = [
+                    previous_tangent[0] + segment_tangent[0],
+                    previous_tangent[1] + segment_tangent[1],
+                ];
+                let joint_length = joint_tangent[0].hypot(joint_tangent[1]);
+                let blend = smoothstep(0.0, 0.15, t);
+                centerline_tangent = [
+                    joint_tangent[0] / joint_length * (1.0 - blend) + segment_tangent[0] * blend,
+                    joint_tangent[1] / joint_length * (1.0 - blend) + segment_tangent[1] * blend,
+                ];
+            } else if t > 0.85 && segment + 2 < RIVER_POINTS.len() {
+                let joint = RIVER_POINTS[segment + 1];
+                let next = RIVER_POINTS[segment + 2];
+                let next_length = (next.0 - joint.0).hypot(next.1 - joint.1);
+                let next_tangent = [
+                    (next.0 - joint.0) / next_length,
+                    (next.1 - joint.1) / next_length,
+                ];
+                let joint_tangent = [
+                    segment_tangent[0] + next_tangent[0],
+                    segment_tangent[1] + next_tangent[1],
+                ];
+                let joint_length = joint_tangent[0].hypot(joint_tangent[1]);
+                let blend = smoothstep(0.85, 1.0, t);
+                centerline_tangent = [
+                    segment_tangent[0] * (1.0 - blend) + joint_tangent[0] / joint_length * blend,
+                    segment_tangent[1] * (1.0 - blend) + joint_tangent[1] / joint_length * blend,
+                ];
+            }
+            let tangent_length = centerline_tangent[0].hypot(centerline_tangent[1]);
+            centerline_tangent[0] /= tangent_length;
+            centerline_tangent[1] /= tangent_length;
+            let normal = [-centerline_tangent[1], centerline_tangent[0]];
+            let left_width = river_bank_distance(field, x, z, normal, -1.0, level);
+            let right_width = river_bank_distance(field, x, z, normal, 1.0, level);
+            let left_width = (left_width + width_variation).clamp(20.0, 48.0);
+            let right_width = (right_width + width_variation).clamp(20.0, 48.0);
+            let river_distance = distance_along + length * t;
+            let mut row = Vec::with_capacity(ACROSS.len());
+            for (i, across) in ACROSS.iter().enumerate() {
+                let offset = if *across < 0.0 {
+                    *across * left_width
+                } else {
+                    *across * right_width
+                };
+                let px = x + normal[0] * offset;
+                let pz = z + normal[1] * offset;
+                let lateral = offset
+                    / if offset < 0.0 {
+                        left_width
+                    } else {
+                        right_width
+                    };
+                let tint = if i == 4 { 0.20 } else { 0.0 };
+                let bank_height = field.height(px, pz).max(terrain_height(px, pz)) + 0.05;
+                let surface_height = if across.abs() > 0.75 {
+                    (level + 0.25).max(bank_height)
+                } else {
+                    level + 0.25
+                };
+                let index = mesh.vertex(
+                    [px, surface_height, pz],
                     [0.0, 1.0, 0.0],
                     [0.035 + tint, 0.17 + tint, 0.23 + tint, 1.0],
-                    WATER,
-                    offset.abs() / half_width,
-                ));
+                    [river_distance * 0.055, 1.5 + lateral * 0.9],
+                    [
+                        WATER,
+                        offset.abs()
+                            / if offset < 0.0 {
+                                left_width
+                            } else {
+                                right_width
+                            },
+                    ],
+                );
+                row.push(index);
             }
-            rows.push((row, lake_contains(x, z, lake_level)));
+            let waterfall_gap = segment == WATERFALL_SEGMENT
+                && (t - WATERFALL_T).abs() <= WATERFALL_TRANSITION + 0.012;
+            rows.push((row, lake_contains(x, z, lake_level) || waterfall_gap));
         }
-        for (row_index, row) in rows.windows(2).enumerate() {
-            if row[0].1 || row[1].1 {
-                continue;
-            }
-            let t0 = row_index as f32 / steps as f32;
-            let t1 = (row_index + 1) as f32 / steps as f32;
-            if segment == WATERFALL_SEGMENT
-                && t0 <= WATERFALL_T + WATERFALL_TRANSITION
-                && t1 >= WATERFALL_T - WATERFALL_TRANSITION
-            {
-                continue;
-            }
-            for i in 0..across.len() - 1 {
-                mesh.tri(row[0].0[i], row[1].0[i], row[0].0[i + 1]);
-                mesh.tri(row[0].0[i + 1], row[1].0[i], row[1].0[i + 1]);
-            }
+        distance_along += length;
+    }
+    for pair in rows.windows(2) {
+        if pair[0].1 || pair[1].1 {
+            continue;
+        }
+        for i in 0..ACROSS.len() - 1 {
+            mesh.tri(pair[0].0[i], pair[1].0[i], pair[0].0[i + 1]);
+            mesh.tri(pair[0].0[i + 1], pair[1].0[i], pair[1].0[i + 1]);
         }
     }
     mesh
@@ -383,7 +487,7 @@ fn build_droplet() -> MeshOut {
                 &mut mesh,
                 *point,
                 norm(*point),
-                [0.45, 0.73, 0.79, 1.0],
+                [0.78, 0.92, 0.98, 1.0],
                 SPRAY,
                 0.25,
             )
@@ -402,6 +506,47 @@ fn build_droplet() -> MeshOut {
         mesh.tri(ids[a], ids[b], ids[c]);
     }
     mesh
+}
+
+fn spawn_spray_cluster(
+    commands: &mut Commands,
+    droplet_mesh: &Handle<Mesh>,
+    material: &Handle<crate::render::material::ForestMaterial>,
+    center: Vec3,
+    downstream: Vec3,
+    seed: usize,
+    count: usize,
+) {
+    let across = Vec3::new(-downstream.z, 0.0, downstream.x);
+    for i in 0..count {
+        let index = seed + i;
+        let angle = index as f32 * 2.399_963_1;
+        let spread = 0.8 + (index % 7) as f32 * 0.58;
+        let origin = center
+            + across * angle.cos() * spread
+            + downstream * angle.sin() * spread * 0.65
+            + Vec3::Y * ((index % 5) as f32 * 0.08);
+        let velocity = across * angle.cos() * (1.0 + spread * 0.38)
+            + downstream * angle.sin() * (1.4 + spread * 0.32)
+            + Vec3::Y * (4.2 + (index % 7) as f32 * 0.72);
+        let scale = Vec3::new(
+            0.72 + (index % 3) as f32 * 0.18,
+            0.88 + (index % 4) as f32 * 0.2,
+            0.72 + (index % 3) as f32 * 0.18,
+        );
+        commands.spawn((
+            Mesh3d(droplet_mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(origin).with_scale(scale),
+            NotShadowCaster,
+            SprayDroplet {
+                origin,
+                velocity,
+                phase: index as f32 * 0.037,
+                scale,
+            },
+        ));
+    }
 }
 
 fn append_boulder(mesh: &mut MeshOut, center: V3, radius: f32, seed: f32) {
@@ -1010,7 +1155,7 @@ fn lava_pool_edge_radius(angle: f32) -> f32 {
 
 fn build_lava(field: &Field) -> MeshOut {
     let mut mesh = MeshOut::default();
-    let across = [-5.0f32, -2.0, 0.0, 2.0, 5.0];
+    let across = [-5.0f32, -3.4, -1.6, 0.0, 1.6, 3.4, 5.0];
     for (segment, pair) in LAVA_ROUTE.windows(2).enumerate() {
         let (ax, az) = pair[0];
         let (bx, bz) = pair[1];
@@ -1023,7 +1168,7 @@ fn build_lava(field: &Field) -> MeshOut {
             let t = step as f32 / steps as f32;
             let x = ax + dx * t;
             let z = az + dz * t;
-            let width = 8.0 + (t * 13.0 + segment as f32).sin() * 1.0;
+            let width = 20.0 + (t * 13.0 + segment as f32).sin() * 2.2;
             let row: Vec<u32> = across
                 .iter()
                 .map(|offset| {
@@ -1189,7 +1334,7 @@ pub fn spawn_landmarks(
         &mut commands,
         &mut meshes,
         &world.water_material,
-        build_river(),
+        build_river(&world.field),
     );
     spawn_feature_mesh(
         &mut commands,
@@ -1216,32 +1361,34 @@ pub fn spawn_landmarks(
     let downstream = Vec3::new((bx - ax) / length, 0.0, (bz - az) / length);
     let center = Vec3::new(fall_x, waterfall_levels().1 + 0.2, fall_z) + downstream * 13.0;
     let droplet_mesh = meshes.add(mesh_from_out(&build_droplet()));
-    for i in 0..72 {
-        let angle = i as f32 * 2.399_963_1;
-        let spread = 1.8 + (i % 7) as f32 * 0.85;
-        let origin = center + Vec3::new(angle.cos() * spread, 0.0, angle.sin() * spread);
-        let velocity = Vec3::new(
-            angle.cos() * (1.5 + spread * 0.4),
-            4.0 + (i % 6) as f32,
-            angle.sin() * (1.5 + spread * 0.4),
+    spawn_spray_cluster(
+        &mut commands,
+        &droplet_mesh,
+        &world.water_material,
+        center,
+        downstream,
+        0,
+        36,
+    );
+    for (index, (segment, t)) in [(2usize, 0.48f32), (4, 0.52), (5, 0.24), (6, 0.62)]
+        .into_iter()
+        .enumerate()
+    {
+        let (ax, az) = RIVER_POINTS[segment];
+        let (bx, bz) = RIVER_POINTS[segment + 1];
+        let x = ax + (bx - ax) * t;
+        let z = az + (bz - az) * t;
+        let level = water_surface_height(x, z).unwrap_or_else(|| terrain_height(x, z));
+        let direction = Vec3::new(bx - ax, 0.0, bz - az).normalize_or_zero();
+        spawn_spray_cluster(
+            &mut commands,
+            &droplet_mesh,
+            &world.water_material,
+            Vec3::new(x, level + 0.12, z),
+            direction,
+            40 + index * 16,
+            24,
         );
-        let scale = Vec3::new(
-            0.09 + (i % 3) as f32 * 0.045,
-            0.16 + (i % 4) as f32 * 0.055,
-            0.09 + (i % 3) as f32 * 0.045,
-        );
-        commands.spawn((
-            Mesh3d(droplet_mesh.clone()),
-            MeshMaterial3d(world.water_material.clone()),
-            Transform::from_translation(origin).with_scale(scale),
-            NotShadowCaster,
-            SprayDroplet {
-                origin,
-                velocity,
-                phase: i as f32 * 0.051,
-                scale,
-            },
-        ));
     }
     spawn_feature_mesh(
         &mut commands,
@@ -1315,7 +1462,8 @@ mod tests {
     #[test]
     fn lake_and_river_meshes_have_expected_geometry() {
         let lake = build_lake();
-        let river = build_river();
+        let field = Field::build();
+        let river = build_river(&field);
         let waterfall = build_waterfall();
         let splash = build_splash_pool();
         assert!(lake.triangle_count() > 4_000);
@@ -1338,6 +1486,45 @@ mod tests {
                 terrain_height(position[0], position[2])
             );
         }
+    }
+
+    #[test]
+    fn river_surface_reaches_both_banks_and_carries_flow_coordinates() {
+        let field = Field::build();
+        let (ax, az) = RIVER_POINTS[5];
+        let (bx, bz) = RIVER_POINTS[6];
+        let t = 0.22;
+        let x = ax + (bx - ax) * t;
+        let z = az + (bz - az) * t;
+        let length = (bx - ax).hypot(bz - az);
+        let normal = [-(bz - az) / length, (bx - ax) / length];
+        let level = water_surface_height(x, z).unwrap();
+        let left = river_bank_distance(&field, x, z, normal, -1.0, level);
+        let right = river_bank_distance(&field, x, z, normal, 1.0, level);
+        assert!(
+            left >= 20.0 && right >= 20.0,
+            "river banks too close: {left}, {right}"
+        );
+        for (distance, side) in [(left, -1.0), (right, 1.0)] {
+            let ground = field.height(
+                x + normal[0] * side * distance,
+                z + normal[1] * side * distance,
+            );
+            assert!(
+                (level - ground).abs() < 0.8,
+                "water edge does not meet bank: {level} vs {ground}"
+            );
+        }
+
+        let river = build_river(&field);
+        let flow_vertices = river
+            .uvs
+            .iter()
+            .filter(|uv| uv[1] < 4.0)
+            .collect::<Vec<_>>();
+        assert!(flow_vertices.len() > 2_000);
+        let max_flow_distance = flow_vertices.iter().map(|uv| uv[0]).fold(0.0f32, f32::max);
+        assert!(max_flow_distance > 100.0);
     }
 
     #[test]
@@ -1499,6 +1686,27 @@ mod tests {
         let field = Field::build();
         let lava = build_lava(&field);
         assert!(lava.triangle_count() > 500);
+        let (ax, az) = LAVA_ROUTE[2];
+        let (bx, bz) = LAVA_ROUTE[3];
+        let dx = bx - ax;
+        let dz = bz - az;
+        let length = dx.hypot(dz);
+        let widest_cross_section = lava
+            .positions
+            .iter()
+            .filter_map(|position| {
+                let t = ((position[0] - ax) * dx + (position[2] - az) * dz) / length.powi(2);
+                (0.25..=0.75).contains(&t).then(|| {
+                    let nearest_x = ax + dx * t;
+                    let nearest_z = az + dz * t;
+                    (position[0] - nearest_x).hypot(position[2] - nearest_z)
+                })
+            })
+            .fold(0.0f32, f32::max);
+        assert!(
+            (17.0..=25.0).contains(&widest_cross_section),
+            "lava channel should render about 40-50 m wide, got half-width {widest_cross_section}"
+        );
         for position in &lava.positions {
             let clearance = position[1] - field.height(position[0], position[2]);
             assert!(
