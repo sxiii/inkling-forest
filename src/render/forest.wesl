@@ -182,23 +182,49 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
     let v = to_cam / max(dist, 1e-4);
     let detail_fade = 1.0 - smoothstep(35.0, 180.0, dist);
     let river_surface = kind == 7u && in.uv.y < 4.0;
+    let lake_surface = kind == 13u;
     let sun = normalize(sun_direction.xyz);
     let warp = fbm2(wp.xz * 0.035 + vec2<f32>(time * 0.018, -time * 0.026));
     let phase_a = dot(wp.xz, vec2<f32>(0.73, 0.41)) * 0.8 + time * 1.10 + (warp - 0.5) * 2.4;
     let phase_b = dot(wp.xz, vec2<f32>(-0.31, 0.89)) * 1.15 - time * 0.76 + (warp - 0.5) * 1.8;
     let phase_c = dot(wp.xz, vec2<f32>(0.92, 0.18)) * 3.2 + time * 1.45;
-    let dhx = (0.12 * cos(phase_a) * 0.73 * 0.8
+    let river_dhx = (0.12 * cos(phase_a) * 0.73 * 0.8
         + 0.075 * cos(phase_b) * -0.31 * 1.15
         + 0.022 * cos(phase_c) * 0.92 * 3.2)
         * detail_fade * select(1.0, 0.08, river_surface);
-    let dhz = (0.12 * cos(phase_a) * 0.41 * 0.8
+    let river_dhz = (0.12 * cos(phase_a) * 0.41 * 0.8
         + 0.075 * cos(phase_b) * 0.89 * 1.15
         + 0.022 * cos(phase_c) * 0.18 * 3.2)
         * detail_fade * select(1.0, 0.08, river_surface);
-    let detail_scale = mix(0.075, 0.8, detail_fade);
+    var dhx = river_dhx;
+    var dhz = river_dhz;
+    if (lake_surface) {
+        let lake_warp = fbm2(wp.xz * 0.012 + vec2<f32>(time * 0.012, -time * 0.009));
+        let lake_phase_a = dot(wp.xz, vec2<f32>(0.80, 0.60)) * 0.038
+            + time * 0.31 + (lake_warp - 0.5) * 1.6;
+        let lake_phase_b = dot(wp.xz, vec2<f32>(-0.42, 0.91)) * 0.071
+            - time * 0.39 + (lake_warp - 0.5) * 1.1;
+        let lake_phase_c = dot(wp.xz, vec2<f32>(0.97, -0.24)) * 0.16 + time * 0.62;
+        let lake_phase_d = dot(wp.xz, vec2<f32>(0.32, 0.95)) * 0.39 - time * 0.92;
+        dhx = (2.8 * cos(lake_phase_a) * 0.038 * 0.80
+            + 1.05 * cos(lake_phase_b) * 0.071 * -0.42
+            + 0.38 * cos(lake_phase_c) * 0.16 * 0.97
+            + 0.09 * cos(lake_phase_d) * 0.39 * 0.32) * detail_fade;
+        dhz = (2.8 * cos(lake_phase_a) * 0.038 * 0.60
+            + 1.05 * cos(lake_phase_b) * 0.071 * 0.91
+            - 0.38 * cos(lake_phase_c) * 0.16 * 0.24
+            + 0.09 * cos(lake_phase_d) * 0.39 * 0.95) * detail_fade;
+    }
+    let detail_scale = select(
+        mix(0.075, 0.8, detail_fade),
+        mix(0.025, 0.12, detail_fade),
+        lake_surface
+    );
     let detail = fbm2(wp.xz * detail_scale + vec2<f32>(time * 0.07, -time * 0.11));
-    let detail_dx = dpdx(detail) * 0.055 * detail_fade * select(1.0, 0.18, river_surface);
-    let detail_dz = dpdy(detail) * 0.055 * detail_fade * select(1.0, 0.18, river_surface);
+    let detail_dx = dpdx(detail) * 0.055 * detail_fade
+        * select(select(1.0, 0.18, river_surface), 0.42, lake_surface);
+    let detail_dz = dpdy(detail) * 0.055 * detail_fade
+        * select(select(1.0, 0.18, river_surface), 0.42, lake_surface);
     var n = normalize(vec3<f32>(-dhx - detail_dx, 0.92, -dhz - detail_dz));
     if (kind == 9u) {
         n = normalize(vec3<f32>(n.x * 0.55, 0.34, n.z * 0.55));
@@ -254,7 +280,29 @@ fn shade_water(in: VertexOutput, kind: u32) -> vec4<f32> {
         foam = smoothstep(0.60, 0.84, churn) * 0.68
             * (1.0 - smoothstep(0.78, 1.0, in.uv_b.y));
     } else {
-        if river_surface {
+        if lake_surface {
+            let lake_noise = fbm2(wp.xz * 0.048 + vec2<f32>(time * 0.025, -time * 0.018));
+            let lake_phase_a = dot(wp.xz, vec2<f32>(0.80, 0.60)) * 0.038 + time * 0.31;
+            let lake_phase_b = dot(wp.xz, vec2<f32>(-0.42, 0.91)) * 0.071 - time * 0.39;
+            let lake_phase_c = dot(wp.xz, vec2<f32>(0.97, -0.24)) * 0.16 + time * 0.62;
+            let lake_phase_d = dot(wp.xz, vec2<f32>(0.32, 0.95)) * 0.39 - time * 0.92;
+            let ripple_lines = sin(lake_phase_a * 2.3 + lake_noise * 2.2)
+                * sin(lake_phase_b * 1.6 - time * 0.16)
+                + sin(lake_phase_c * 1.4 + lake_phase_d * 0.35) * 0.22;
+            let shallow = smoothstep(0.68, 0.99, in.uv_b.y);
+            water_color = mix(
+                vec3<f32>(0.008, 0.055, 0.078),
+                vec3<f32>(0.026, 0.17, 0.20),
+                0.28 + lake_noise * 0.48
+            );
+            water_color = mix(water_color, vec3<f32>(0.055, 0.24, 0.25), shallow * 0.58);
+            let glints = smoothstep(0.56, 0.82, lake_noise + ripple_lines * 0.16);
+            water_color = mix(water_color, vec3<f32>(0.39, 0.58, 0.59), glints * 0.28);
+            let shore_noise = fbm2(wp.xz * 0.075 + vec2<f32>(time * 0.035, -time * 0.027));
+            let shore_band = smoothstep(0.78, 0.93, in.uv_b.y)
+                * (1.0 - smoothstep(0.98, 1.0, in.uv_b.y));
+            foam = shore_band * smoothstep(0.48, 0.72, shore_noise + ripple_lines * 0.11) * 0.34;
+        } else if river_surface {
             let cross_current = sin(in.uv.y * 8.5 + river_flow * 5.2 - time * 1.9);
             let foam_noise = river_flow + cross_current * 0.16;
             let bank_foam = smoothstep(0.93, 0.99, in.uv_b.y)
@@ -321,7 +369,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         discard;
     }
     dither_discard(in);
-    if (kind == 7u || kind == 9u || kind == 10u || kind == 11u || kind == 12u) {
+    if (kind == 7u || kind == 9u || kind == 10u || kind == 11u || kind == 12u || kind == 13u) {
         return shade_water(in, kind);
     }
 

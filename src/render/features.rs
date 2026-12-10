@@ -14,6 +14,7 @@ use crate::world::heightmap::{
 use crate::world::mesh::{MeshOut, V3, kind, norm};
 
 const WATER: f32 = 7.0;
+const LAKE_WATER: f32 = 13.0;
 const WATERFALL: f32 = 9.0;
 const FOAM: f32 = 10.0;
 const SPRAY: f32 = 11.0;
@@ -166,8 +167,8 @@ fn build_lake() -> MeshOut {
     let mut mesh = MeshOut::default();
     let (cx, cz, rx, rz) = LAKE;
     let y = water_surface_height(cx, cz).unwrap_or_else(|| terrain_height(cx, cz));
-    const SEGMENTS: usize = 128;
-    const RINGS: usize = 18;
+    const SEGMENTS: usize = 192;
+    const RINGS: usize = 24;
     let shore_radii: Vec<f32> = (0..SEGMENTS)
         .map(|i| lake_shore_radius(i as f32 / SEGMENTS as f32 * std::f32::consts::TAU, y))
         .collect();
@@ -192,7 +193,7 @@ fn build_lake() -> MeshOut {
                 ],
                 [0.0, 1.0, 0.0],
                 color,
-                WATER,
+                LAKE_WATER,
                 smoothstep(0.65, 1.0, fraction),
             ));
         }
@@ -203,7 +204,7 @@ fn build_lake() -> MeshOut {
         [cx, y, cz],
         [0.0, 1.0, 0.0],
         [0.045, 0.19, 0.24, 1.0],
-        WATER,
+        LAKE_WATER,
         0.0,
     );
     for i in 0..SEGMENTS {
@@ -1457,6 +1458,15 @@ mod tests {
         let level = water_surface_height(LAKE.0, LAKE.1).unwrap_or(terrain_height(LAKE.0, LAKE.1));
         assert!(lake_contains(LAKE.0, LAKE.1, level));
         assert!(!lake_contains(LAKE.0 + LAKE.2 * 1.1, LAKE.1, level));
+    }
+
+    #[test]
+    fn lake_mesh_uses_dedicated_surface_tag_and_shore_coordinates() {
+        let lake = build_lake();
+        assert!(lake.uv2.iter().all(|uv| uv[0] == LAKE_WATER));
+        assert!(lake.uv2.iter().any(|uv| uv[1] < 0.01));
+        assert!(lake.uv2.iter().any(|uv| uv[1] > 0.99));
+        assert!(lake.triangle_count() >= 9_000);
     }
 
     #[test]
