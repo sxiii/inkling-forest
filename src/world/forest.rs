@@ -6,7 +6,7 @@ use rand::{RngExt, SeedableRng};
 
 use super::atlas::{tile, tile_rect};
 use super::field::Field;
-use super::heightmap::{WORLD_SIZE, fbm, value_noise};
+use super::heightmap::{VOLCANO_CENTER, WORLD_SIZE, fbm, value_noise};
 use super::mesh::{MeshOut, V3, add, cross, kind, mul, norm};
 use super::trees::{Species, VARIANTS};
 
@@ -71,7 +71,9 @@ pub fn place_trees(field: &Field) -> Vec<TreeInstance> {
             if d < 0.02 || keep > d.powf(1.2) {
                 continue;
             }
-            if field.slope(x, z) > 0.55 {
+            let volcano_distance = (x - VOLCANO_CENTER.0).hypot(z - VOLCANO_CENTER.1);
+            let max_slope = if volcano_distance < 790.0 { 0.92 } else { 0.55 };
+            if field.slope(x, z) > max_slope {
                 continue;
             }
             let h = field.height(x, z);

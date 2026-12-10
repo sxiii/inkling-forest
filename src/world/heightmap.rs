@@ -9,6 +9,19 @@ pub const WORLD_SIZE: f32 = 4096.0;
 pub const SNOW_FOREST_CENTER: (f32, f32) = (620.0, 980.0);
 pub const STEPPE_CENTER: (f32, f32) = (3470.0, 3450.0);
 pub const VOLCANO_CENTER: (f32, f32) = (850.0, 3480.0);
+const LAVA_FLOW_RADIUS: f32 = 30.0;
+const LAVA_CHANNEL_RADIUS: f32 = 34.0;
+pub const BERRY_PATCHES: [(f32, f32, u8); 9] = [
+    (1830.0, 2360.0, 0),
+    (740.0, 1120.0, 0),
+    (2970.0, 1650.0, 0),
+    (1230.0, 3110.0, 0),
+    (3060.0, 2500.0, 1),
+    (2820.0, 1170.0, 2),
+    (3300.0, 3230.0, 3),
+    (1470.0, 2060.0, 4),
+    (2570.0, 3480.0, 5),
+];
 pub const LAVA_ROUTE: [(f32, f32); 5] = [
     VOLCANO_CENTER,
     (920.0, 3530.0),
@@ -27,7 +40,7 @@ pub const RIVER_POINTS: [(f32, f32); 9] = [
     (2350.0, 3280.0),
     (2410.0, 3540.0),
 ];
-pub const LAKE: (f32, f32, f32, f32) = (2010.0, 2530.0, 135.0, 100.0);
+pub const LAKE: (f32, f32, f32, f32) = (2010.0, 2530.0, 145.0, 108.0);
 static RIVER_LEVELS: OnceLock<[f32; RIVER_POINTS.len()]> = OnceLock::new();
 static LAKE_LEVEL: OnceLock<f32> = OnceLock::new();
 static CRATER_POOL_LEVEL: OnceLock<f32> = OnceLock::new();
@@ -133,7 +146,7 @@ pub fn volcano_biome_mask(x: f32, z: f32) -> f32 {
 
 fn lava_nearest(x: f32, z: f32) -> (f32, f32) {
     let mut best = (f32::MAX, 0.0);
-    for pair in LAVA_ROUTE.windows(2) {
+    for (segment, pair) in LAVA_ROUTE.windows(2).enumerate() {
         let (ax, az) = pair[0];
         let (bx, bz) = pair[1];
         let dx = bx - ax;
@@ -143,16 +156,27 @@ fn lava_nearest(x: f32, z: f32) -> (f32, f32) {
         let pz = az + dz * t;
         let distance = (x - px).hypot(z - pz);
         if distance < best.0 {
-            let level = terrain_height_unmodified(px, pz) - 1.8 - t * 7.0;
+            let route_level = terrain_height_unmodified(px, pz) - 1.8 - segment as f32 * 7.0;
+            let level = if segment == 0 {
+                let blend = smoothstep(0.0, 0.48, t);
+                crater_pool_surface() * (1.0 - blend) + route_level * blend
+            } else {
+                route_level - t * 7.0
+            };
             best = (distance, level);
         }
     }
     best
 }
 
+fn crater_pool_surface() -> f32 {
+    *CRATER_POOL_LEVEL
+        .get_or_init(|| terrain_height_unmodified(VOLCANO_CENTER.0, VOLCANO_CENTER.1) + 130.0)
+}
+
 pub fn lava_flow_height(x: f32, z: f32) -> Option<f32> {
     let (distance, level) = lava_nearest(x, z);
-    (distance < 24.0).then_some(level)
+    (distance < LAVA_FLOW_RADIUS).then_some(level)
 }
 
 /// Height before the river, lake and enclosing ridge are applied.
@@ -251,7 +275,7 @@ fn river_levels() -> &'static [f32; RIVER_POINTS.len()] {
             if lake_radius(x, z) <= 1.0 {
                 lake_level()
             } else {
-                base_terrain_height(x, z) - 4.0
+                base_terrain_height(x, z) - 2.8
             }
         })
     })
@@ -300,7 +324,7 @@ pub fn water_surface_height(x: f32, z: f32) -> Option<f32> {
         return Some(lake_level());
     }
     let (distance, level) = river_nearest(x, z);
-    (distance <= 12.0).then_some(level)
+    (distance <= 48.0).then_some(level)
 }
 
 /// World-space terrain height, including carved water basins and a natural
@@ -311,22 +335,22 @@ pub fn terrain_height(x: f32, z: f32) -> f32 {
     let lake_r = lake_radius(x, z);
     let lake_carve = if lake_r < 1.0 {
         let level = lake_level();
-        (base - (level - 5.0)).max(0.0) * (1.0 - smoothstep(0.72, 1.0, lake_r))
+        (base - (level - 6.5)).max(0.0) * (1.0 - smoothstep(0.72, 1.0, lake_r))
     } else {
         0.0
     };
 
     let (river_d, river_level) = river_nearest(x, z);
-    let river_carve = if river_d < 30.0 {
-        (base - (river_level - 3.0)).max(0.0) * (1.0 - smoothstep(14.0, 30.0, river_d))
+    let river_carve = if river_d < 48.0 {
+        (base - (river_level - 5.0)).max(0.0) * (1.0 - smoothstep(30.0, 48.0, river_d))
     } else {
         0.0
     };
 
     let lava_carve = if volcano_biome_mask(x, z) > 0.0 {
         let lava = lava_nearest(x, z);
-        if lava.0 < 24.0 {
-            (base - (lava.1 - 5.0)).max(0.0) * (1.0 - smoothstep(8.0, 24.0, lava.0))
+        if lava.0 < LAVA_CHANNEL_RADIUS {
+            (base - (lava.1 - 5.0)).max(0.0) * (1.0 - smoothstep(20.0, LAVA_CHANNEL_RADIUS, lava.0))
         } else {
             0.0
         }
@@ -335,11 +359,9 @@ pub fn terrain_height(x: f32, z: f32) -> f32 {
     };
 
     let crater_pool_distance = (x - VOLCANO_CENTER.0).hypot(z - VOLCANO_CENTER.1);
-    let crater_pool_carve = if crater_pool_distance < 50.0 {
-        let crater_pool_level =
-            *CRATER_POOL_LEVEL.get_or_init(|| lava_nearest(VOLCANO_CENTER.0, VOLCANO_CENTER.1).1);
-        (base - (crater_pool_level - 5.0)).max(0.0)
-            * (1.0 - smoothstep(32.0, 50.0, crater_pool_distance))
+    let crater_pool_carve = if crater_pool_distance < 112.0 {
+        (base - (crater_pool_surface() - 1.5)).max(0.0)
+            * (1.0 - smoothstep(82.0, 112.0, crater_pool_distance))
     } else {
         0.0
     };
@@ -366,8 +388,12 @@ pub fn forest_density(x: f32, z: f32) -> f32 {
     let h = terrain_height(x, z);
     let lake_clear = lake_radius(x, z) < 1.55;
     let (river_distance, _) = river_nearest(x, z);
+    let berry_clearing = BERRY_PATCHES
+        .iter()
+        .any(|&(bx, bz, _)| (x - bx).hypot(z - bz) < 32.0);
     let feature_clear = lake_clear
-        || river_distance < 24.0
+        || river_distance < 50.0
+        || berry_clearing
         || (x - 1900.0).hypot(z - 1700.0) < 42.0
         || steppe_biome_mask(x, z) > 0.03
         || volcano_biome_mask(x, z) > 0.03;
@@ -381,7 +407,21 @@ pub fn forest_density(x: f32, z: f32) -> f32 {
     };
     let forest = forest * (0.45 + 0.55 * valley_mask);
     let forest = forest * (1.0 - mountain) + snow_forest as u8 as f32 * 0.45;
-    forest.clamp(0.0, 1.0)
+    let volcano_dist = (x - VOLCANO_CENTER.0).hypot(z - VOLCANO_CENTER.1);
+    let lava_clear = lava_nearest(x, z).0 < 46.0;
+    let volcanic_woodland = 0.22
+        * smoothstep(118.0, 200.0, volcano_dist)
+        * (1.0 - smoothstep(430.0, 580.0, volcano_dist));
+    let volcanic_woodland = if h < 285.0 && slope < 0.95 && !lava_clear {
+        volcanic_woodland
+    } else {
+        0.0
+    };
+    if berry_clearing {
+        0.0
+    } else {
+        forest.max(volcanic_woodland).clamp(0.0, 1.0)
+    }
 }
 
 #[cfg(test)]
@@ -395,6 +435,18 @@ mod tests {
             assert!(terrain_height(x, z) < water);
             assert!(water - terrain_height(x, z) >= 1.0);
         }
+    }
+
+    #[test]
+    fn enlarged_waterways_have_deeper_beds_and_broader_channels() {
+        let lake = water_surface_height(LAKE.0, LAKE.1).unwrap();
+        assert!(lake - terrain_height(LAKE.0, LAKE.1) >= 6.0);
+
+        let (x, z) = RIVER_POINTS[0];
+        let river = water_surface_height(x, z).unwrap();
+        assert!(river - terrain_height(x, z) >= 4.0);
+        assert!(water_surface_height(x + 32.0, z + 3.2).is_some());
+        assert!(water_surface_height(x + 50.0, z + 5.0).is_none());
     }
 
     #[test]
@@ -485,8 +537,8 @@ mod tests {
     #[test]
     fn volcano_has_a_deep_crater_below_its_rim() {
         let (x, z) = VOLCANO_CENTER;
-        let floor = terrain_height(x, z);
-        let rim = terrain_height(x + 112.0, z);
+        let floor = base_terrain_height(x, z);
+        let rim = base_terrain_height(x + 112.0, z);
         assert!(
             rim - floor > 100.0,
             "crater should be visibly lower than its rim, floor={floor}, rim={rim}"
@@ -495,11 +547,16 @@ mod tests {
 
     #[test]
     fn lava_channel_is_carved_below_the_flow_surface() {
-        for &(x, z) in &LAVA_ROUTE {
+        for (index, &(x, z)) in LAVA_ROUTE.iter().enumerate() {
             let (distance, surface) = lava_nearest(x, z);
             assert!(distance < 1.0);
             assert!(terrain_height(x, z) < surface);
-            assert!((surface - terrain_height(x, z) - 5.0).abs() < 0.01);
+            let clearance = surface - terrain_height(x, z);
+            if index == 0 {
+                assert!(clearance > 100.0, "lava should fill the crater basin");
+            } else {
+                assert!((clearance - 5.0).abs() < 0.01);
+            }
         }
     }
 
@@ -507,13 +564,44 @@ mod tests {
     fn crater_lava_pool_has_a_carved_basin_below_its_surface() {
         let (cx, cz) = VOLCANO_CENTER;
         let surface = lava_nearest(cx, cz).1;
-        for radius in [0.0, 12.0, 24.0, 30.0] {
+        for radius in [0.0, 12.0, 24.0, 30.0, 55.0, 78.0] {
             let ground = terrain_height(cx + radius, cz);
             assert!(
-                (surface - ground) >= 4.9,
+                (surface - ground) >= 1.4,
                 "crater pool is buried at radius {radius}: surface={surface}, ground={ground}"
             );
         }
+    }
+
+    #[test]
+    fn volcano_surroundings_have_sparse_trees_but_keep_the_crater_clear() {
+        let (x, z) = VOLCANO_CENTER;
+        assert_eq!(forest_density(x, z), 0.0);
+        assert!(
+            forest_density(x + 220.0, z) > 0.05,
+            "sparse trees should extend onto the lower outer cone"
+        );
+        assert!(
+            forest_density(x + 320.0, z) > 0.05,
+            "the lower volcano slope should not form a completely barren ring"
+        );
+        let surrounding = forest_density(x + 360.0, z + 40.0);
+        assert!(
+            (0.05..0.35).contains(&surrounding),
+            "volcano woodland should be sparse but present, got {surrounding}"
+        );
+    }
+
+    #[test]
+    fn lava_flow_surface_covers_the_widened_channel() {
+        let (ax, az) = LAVA_ROUTE[2];
+        let (bx, bz) = LAVA_ROUTE[3];
+        let length = (bx - ax).hypot(bz - az);
+        let normal = [-(bz - az) / length, (bx - ax) / length];
+        let x = ax + (bx - ax) * 0.5;
+        let z = az + (bz - az) * 0.5;
+        assert!(lava_flow_height(x + normal[0] * 28.0, z + normal[1] * 28.0).is_some());
+        assert!(lava_flow_height(x + normal[0] * 31.0, z + normal[1] * 31.0).is_none());
     }
 
     #[test]

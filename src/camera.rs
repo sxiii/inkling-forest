@@ -44,7 +44,7 @@ impl CameraRig {
     pub const SPRINT_MULT: f32 = 2.2;
     pub const FLY_SPEED: f32 = 55.0;
     pub const GRAVITY: f32 = -28.0;
-    pub const JUMP_SPEED: f32 = 9.5;
+    pub const JUMP_SPEED: f32 = 24.0;
     pub const EYE_HEIGHT: f32 = 1.7;
     pub const ACCEL: f32 = 30.0;
     pub const FOV_Y: f32 = 1.05;
@@ -142,8 +142,6 @@ impl CameraRig {
             let k = (Self::ACCEL * dt).min(1.0);
             self.velocity[0] += (target[0] - self.velocity[0]) * k;
             self.velocity[2] += (target[2] - self.velocity[2]) * k;
-            // vertical velocity damped toward 0 (target.y == 0) exactly like v1
-            self.velocity[1] += (0.0 - self.velocity[1]) * k;
             // gravity
             self.velocity[1] += Self::GRAVITY * dt;
         }
@@ -172,5 +170,34 @@ impl CameraRig {
         self.pos[0] = self.pos[0].clamp(0.5, 4095.5);
         self.pos[1] = self.pos[1].clamp(0.5, Self::MAX_Y);
         self.pos[2] = self.pos[2].clamp(0.5, 4095.5);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jump_reaches_a_substantially_higher_apex_than_walk_height() {
+        let x = 2048.0;
+        let z = 2048.0;
+        let ground = terrain_height(x, z);
+        let mut rig = CameraRig::new([x, ground + CameraRig::EYE_HEIGHT, z]);
+        let mut input = InputState {
+            jump: true,
+            ..InputState::default()
+        };
+        rig.update(1.0 / 120.0, &input);
+        input.jump = false;
+        let mut apex = rig.pos[1];
+        for _ in 0..480 {
+            rig.update(1.0 / 120.0, &input);
+            apex = apex.max(rig.pos[1]);
+        }
+        assert!(
+            apex - ground - CameraRig::EYE_HEIGHT > 9.0,
+            "jump apex was only {}m above the ground",
+            apex - ground - CameraRig::EYE_HEIGHT
+        );
     }
 }
